@@ -40,10 +40,7 @@ function startHero() {
   }, 5500);
 }
 
-fetch("https://rraitizanntzdurqdqkm.supabase.co/rest/v1/catalogo_publicado?select=*&order=date.desc.nullslast,id.asc", { headers: { apikey: "sb_publishable_VvOy5B3haLBPS7sIyfZ9gg_bHiBRbiy" }, cache: "no-store" }).then(response => {
-  if (!response.ok) throw new Error('Acervo indisponível');
-  return response.json();
-}).then(books => {
+carregarAcervo().then(books => {
   heroBooks = books.filter(book => book.cover).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   renderHero(0, false);
   startHero();
