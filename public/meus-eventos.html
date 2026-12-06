@@ -8,12 +8,15 @@
 <section class="panel" id="signin" hidden><h2>Entre na sua conta</h2><p>Use o mesmo acesso da plataforma Worges.</p><a id="login-link" href="/gestao.html" class="button dark">Acessar minha conta</a></section>
 <div id="desk" hidden>
 <section class="panel"><label>Evento<select id="event"></select></label></section>
-<section class="panel" id="enroll" hidden>
+<section class="panel checkout-focus" id="enroll" hidden>
 <h2>Inscrição e pagamento</h2><p id="registration-note"></p>
 <form id="payment">
-<div class="fields"><label>Modalidade<select name="produto"><option value="individual">Individual</option><option value="dupla">Em dupla</option><option value="capitulo">Publicar capítulo aprovado</option></select></label><label>Seu nome completo<input name="nome" autocomplete="name" maxlength="160" required></label></div>
+<div class="fields"><label>Modalidade<select name="produto"><option value="individual">Individual</option><option value="dupla">Em dupla</option><option value="capitulo">Publicação de capítulo</option></select></label><label>Seu nome completo<input name="nome" autocomplete="name" maxlength="160" required></label></div>
 <div class="fields" id="duo" hidden><label>Nome da segunda pessoa<input name="parceiro_nome" maxlength="160"></label><label>E-mail da segunda pessoa<input name="parceiro_email" type="email" maxlength="254"></label></div>
-<div id="chapter" hidden><label>Trabalho completo aprovado<select name="submissao"></select></label><label class="check"><input type="checkbox" name="doi">Incluir DOI individual do capítulo</label></div>
+<label>Quando você quer enviar o trabalho?<select name="envio"><option value="depois">Pagar agora e enviar depois</option><option value="agora">Anexar agora e depois pagar</option><option value="nenhum">Somente participar, sem enviar trabalho</option></select></label>
+<p id="delivery-note">Se enviar depois, o prazo é de 10 dias corridos após a confirmação do pagamento.</p>
+<div id="chapter" hidden><label id="existing-work" hidden>Trabalho completo já aprovado (opcional)<select name="submissao"></select></label><label class="check"><input type="checkbox" name="doi">Incluir DOI individual do capítulo</label>
+<label class="check"><input type="checkbox" name="aceite_publicacao">Entendo que o trabalho será avaliado e que a publicação depende de aprovação editorial.</label></div>
 <div class="fields"><label>Cupom de desconto<input name="cupom" maxlength="24" autocomplete="off" placeholder="Código, se tiver"></label></div>
 <output id="quote" for="payment"></output><div class="actions"><button id="apply" type="button">Aplicar cupom</button><button id="pay" type="submit">Pagar pela InfinitePay</button></div>
 </form>
@@ -30,7 +33,7 @@
 <label id="identified" hidden>Versão com identificação<input name="identificado" type="file" accept=".docx,.pdf"></label>
 <p class="muted">Limite de 10 MB por arquivo. Use o modelo disponível na <a href="/eventos#modelos">página do evento</a>.</p>
 <label class="check"><input name="termos" type="checkbox" required>Li as orientações do evento e confirmo que os autores autorizam esta submissão.</label>
-<button type="submit">Enviar para avaliação</button>
+<button id="submit-work" type="submit">Enviar para avaliação</button>
 </form>
 </section>
 <section class="panel" id="cert-section"><h2>Certificados</h2><ul class="results" id="certificates"></ul></section>

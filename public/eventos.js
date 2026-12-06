@@ -1,19 +1,23 @@
 const $ = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 const staff = query.get('equipe') === '1';
+const chosenMode = ['individual','dupla','capitulo'].includes(query.get('modalidade')) ? query.get('modalidade') : null;
 const account = staff ? '/administracao.html' : '/gestao.html';
+const loginPage = account + (chosenMode && !staff ? '?evento_modalidade='+chosenMode : '');
 const sessionKey = staff ? 'worges-admin-login' : 'worges-login';
 const host = 'https://rraitizanntzdurqdqkm.supabase.co';
 const key = 'sb_publishable_VvOy5B3haLBPS7sIyfZ9gg_bHiBRbiy';
 const payment = $('payment'), submission = $('submission'), issue = $('issue');
-const axes = ['Saúde coletiva e SUS','Atenção clínica e segurança do paciente','Saúde mental e neurociências','Saúde materno-infantil','Reabilitação e cuidado interprofissional','Educação, inovação e pesquisa em saúde'];
+const axes = ['Neurodesenvolvimento e aprendizagem','Saúde mental e cognição','Neurologia clínica e neurociências translacionais','Neuroreabilitação e cuidado interprofissional','Neurociências básicas e métodos de pesquisa'];
 const collections = ['A definir com a equipe','Perspectivas em Pesquisa: Saúde e Ciências Biológicas','Perspectivas em Pesquisa: Educação'];
 const labels = {individual:'Inscrição individual',dupla:'Inscrição em dupla',capitulo:'Publicação de capítulo',simples:'Resumo simples',expandido:'Resumo expandido',completo:'Trabalho completo',recebido:'Recebido',ajustes:'Ajustes solicitados',aprovado:'Aprovado',recusado:'Recusado',participacao:'Participação',apresentacao:'Apresentação',publicacao:'Publicação'};
-let session, user, events = [], event, orders = [], works = [], editing;
+let session, user, events = [], event, orders = [], works = [], editing, delivery;
 const message = value => { $('msg').textContent = value; };
 const money = value => (value / 100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const date = value => new Date(value).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
 const open = value => Boolean(value && Date.parse(value) > Date.now());
+const deadline = order => Date.parse(order.pago_em)+864000000;
+const canDeliver = order => order.titular===user.id && order.pago_em && !order.submissao && Date.now()<=deadline(order);
 const eventFilter = () => 'evento=eq.' + encodeURIComponent(event.slug);
 const formData = form => Object.fromEntries(new FormData(form));
 const timestamp = value => value ? value + ':00-03:00' : null;
@@ -84,8 +88,16 @@ function syncPrice(resetQuote=false) {
  $('duo').hidden=!duo; $('chapter').hidden=!chapter;
  payment.elements.parceiro_nome.required=duo;
  payment.elements.parceiro_email.required=duo;
- payment.elements.submissao.required=chapter;
- $('pay').disabled=!(chapter?open(event.publicacao_ate) && payment.elements.submissao.value:open(event.inscricoes_ate));
+ const existing=chapter&&Boolean(payment.elements.submissao.value);
+ const method = payment.elements.envio;
+ method.disabled=existing;
+ if(existing) method.value='depois';
+ method.querySelector('[value="nenhum"]').disabled=chapter;
+ if(chapter && method.value==='nenhum') method.value='depois';
+ payment.elements.aceite_publicacao.required=chapter;
+ $('delivery-note').hidden=existing||method.value==='nenhum';
+ $('pay').textContent=method.value==='agora'?'Preencher dados e anexar trabalho':'Pagar pela InfinitePay';
+ $('pay').disabled=!(chapter?open(event.publicacao_ate):open(event.inscricoes_ate));
  if (resetQuote || !$('quote').textContent) {
   $('quote').textContent='Total '+money(currentCost())+(duo?' ('+money(event.dupla_centavos/2)+' por pessoa)':'');
  }
@@ -98,19 +110,33 @@ function submissionFields() {
  $('file-label').textContent=mode==='expandido'?'Versão sem identificação, em Word ou PDF':'Trabalho em Word ou PDF';
 }
 function resetSubmission() {
- editing=null; submission.reset(); submission.elements.modalidade.disabled=false;
- $('cancel-edit').hidden=true; $('submission-title').textContent='Enviar trabalho'; submissionFields();
+ editing=null; delivery=null; submission.reset(); submission.elements.modalidade.disabled=false;
+ $('cancel-edit').hidden=true; $('submission-title').textContent='Enviar trabalho';
+ $('submit-work').textContent='Enviar para avaliação';
+ if(event) submission.hidden=!(orders.some(p=>p.produto!=='capitulo'&&p.pago_em)&&open(event.submissoes_ate));
+ submissionFields();
+}
+function showDelivery(target) {
+ resetSubmission(); delivery=target;
+ const product=target==='checkout'?payment.elements.produto.value:target.produto;
+ if(product==='capitulo'){submission.elements.modalidade.value='completo';submission.elements.modalidade.disabled=true;}
+ submissionFields();
+ $('submission-title').textContent=target==='checkout'?'Dados e arquivo do trabalho':'Enviar trabalho do pedido';
+ $('submit-work').textContent=target==='checkout'?'Anexar e seguir para pagamento':'Enviar para avaliação';
+ $('cancel-edit').textContent='Cancelar envio';$('cancel-edit').hidden=false;
+ submission.hidden=false;submission.scrollIntoView({block:'start'});submission.elements.titulo.focus();
 }
 function workItem(work) {
  const item=element('li','');
- item.append(element('strong',work.titulo),element('div',labels[work.modalidade]+' · '+labels[work.status]+' · '+work.eixo));
+ const pending=orders.some(p=>p.id===work.id&&p.submissao===work.id&&!p.pago_em);
+ item.append(element('strong',work.titulo),element('div',labels[work.modalidade]+' · '+(pending?'Arquivo anexado · aguardando pagamento':labels[work.status])+' · '+work.eixo));
  if (staff) item.append(element('div',work.autores));
  if (work.coletanea) item.append(element('div','Coletânea de interesse · '+work.coletanea));
  if (work.parecer) item.append(element('p',work.parecer));
  for (const [field,label] of [['arquivo','Baixar trabalho'],['identificado','Baixar versão identificada'],['banner','Baixar e-banner']]) {
   if (work[field]) item.append(action(label,()=>download('eventos-trabalhos',work[field],work[field].split('/').at(-1))));
  }
- if (staff) {
+ if (staff && !pending) {
   const status=element('select',''), feedback=element('textarea','');
   status.setAttribute('aria-label','Situação editorial de '+work.titulo);
   feedback.setAttribute('aria-label','Parecer para '+work.titulo);
@@ -125,7 +151,7 @@ function workItem(work) {
    resetSubmission(); editing=work.id;
    for (const field of ['titulo','autores','eixo','modalidade','coletanea']) if (work[field]) submission.elements[field].value=work[field];
    submission.elements.modalidade.disabled=true;
-   $('submission-title').textContent='Ajustes · '+work.titulo; $('cancel-edit').hidden=false;
+   $('submission-title').textContent='Ajustes · '+work.titulo; $('cancel-edit').textContent='Cancelar ajuste'; $('cancel-edit').hidden=false;submission.hidden=false;
    submissionFields(); submission.scrollIntoView({block:'start'}); submission.elements.titulo.focus();
   }));
  }
@@ -143,8 +169,14 @@ function orderItem(order) {
  if (staff) {
   item.append(element('div',order.nome+(order.parceiro_nome?' + '+order.parceiro_nome+' ('+order.parceiro_email+')':'')));
   if (order.cupom) item.append(element('div','Cupom · '+order.cupom));
+  if (order.pago_em && !order.submissao) item.append(element('div','Prazo para anexar, se aplicável · '+date(deadline(order))));
  } else if (!order.pago_em && paymentLink(order.link)) {
   const link=element('a','Retomar pagamento');link.href=paymentLink(order.link);item.append(link);
+ }
+ if(!staff && canDeliver(order)) {
+  item.append(element('div','Envio disponível até '+date(deadline(order))),action('Anexar trabalho',async()=>showDelivery(order)));
+ } else if(!staff && order.titular===user.id && order.pago_em && !order.submissao) {
+  item.append(element('div','Prazo de envio encerrado em '+date(deadline(order))));
  }
  return item;
 }
@@ -183,17 +215,21 @@ async function load() {
   list('coupons',coupons,'Nenhum cupom cadastrado.',c=>element('li',c.codigo+' · '+c.percentual+'% · até '+date(c.valido_ate)));
   certificateChoices();
  } else {
-  const eligible=works.filter(w=>w.modalidade==='completo'&&w.status==='aprovado'&&!orders.some(p=>p.submissao===w.id));
   const registered=orders.some(p=>p.produto!=='capitulo'&&p.pago_em);
-  options(payment.elements.submissao,[['','Selecione'],...eligible.map(w=>[w.id,w.titulo])]);
-  $('registration-note').textContent=open(event.inscricoes_ate)?'Inscrições até '+date(event.inscricoes_ate)+'.':'As inscrições estão fechadas. Consulte os comunicados na página do evento.';
+  $('registration-note').textContent=open(event.inscricoes_ate)?'Inscrições até '+date(event.inscricoes_ate)+'.':'As inscrições estão fechadas. Acompanhe os comunicados na página do evento.';
   $('submission-note').textContent=!open(event.submissoes_ate)?'Submissões fechadas. As orientações e modelos estão na página do evento.':registered?'Submissões até '+date(event.submissoes_ate)+'.':'A submissão fica disponível após a confirmação da inscrição.';
-  submission.hidden=!(registered&&open(event.submissoes_ate));
+  const approved=works.filter(w=>w.modalidade==='completo'&&w.status==='aprovado'&&!orders.some(p=>p.submissao===w.id));
+  options(payment.elements.submissao,[['','Enviar outro trabalho'],...approved.map(w=>[w.id,w.titulo])]);
+  $('existing-work').hidden=!approved.length;
+  const companion=orders.some(p=>p.produto==='dupla'&&p.titular!==user.id&&p.pago_em&&Date.now()<=deadline(p));
+  submission.hidden=!(delivery||companion||registered&&open(event.submissoes_ate));
+  if(companion) $('submission-note').textContent='Inscrição em dupla confirmada. Envie seu trabalho em até 10 dias corridos após o pagamento.';
   syncPrice(true);
  }
 }
 async function start() {
- $('account').href=account; $('login-link').href=account;
+ $('account').href=account; $('login-link').href=loginPage;
+ if(chosenMode&&!staff) payment.elements.produto.value=chosenMode;
  $('account').textContent=staff?'Painel administrativo':'Área do Autor';
  if (staff) {
   $('heading').textContent='Gestão de eventos';
@@ -225,17 +261,30 @@ async function start() {
  }
  $('staff').hidden=!staff; $('enroll').hidden=staff;
  await load(); $('desk').hidden=false;
+ if(chosenMode&&!staff) $('enroll').scrollIntoView({block:'start'});
+ const paidOrder=!staff && orders.find(o=>o.id===query.get('order_nsu'));
+ if(paidOrder && canDeliver(paidOrder)) $('orders').scrollIntoView({block:'start'});
 }
 const charge = acao => ({...formData(payment),evento:event.slug,acao,doi:payment.elements.doi.checked});
 $('apply').addEventListener('click',()=>run($('apply'),async()=>{const quote=await edge(charge('cotacao'));$('quote').textContent='Total '+money(quote.total);}));
 payment.addEventListener('input',()=>{if(event)syncPrice(true);});
-submit(payment,async()=>{
+payment.addEventListener('change',e=>{if(delivery==='checkout'&&['produto','envio','submissao'].includes(e.target.name))resetSubmission();});
+async function checkout(workForm) {
  const order=charge('checkout');
- const fingerprint='worges-evento-pedido:'+JSON.stringify([user.id,order.evento,order.produto,order.submissao,order.doi,order.cupom.trim().toUpperCase()]);
- order.id=sessionStorage.getItem(fingerprint)||crypto.randomUUID();sessionStorage.setItem(fingerprint,order.id);
- const link=paymentLink((await edge(order)).url);
+ const fingerprint='worges-evento-pedido:'+JSON.stringify([user.id,order.evento,order.produto,order.nome.trim(),order.parceiro_nome.trim(),order.parceiro_email.trim().toLowerCase(),order.envio||'aprovado',order.submissao||'',order.doi,order.cupom.trim().toUpperCase()]);
+ const previous=sessionStorage.getItem(fingerprint);
+ order.id=previous&&!orders.some(p=>p.id===previous&&p.pago_em)?previous:crypto.randomUUID();
+ sessionStorage.setItem(fingerprint,order.id);
+ if(workForm) {
+  for(const [name,value] of Object.entries(order)) workForm.set(name,name==='doi'?(value?'on':''):value);
+ }
+ const link=paymentLink((await edge(workForm||order)).url);
  if (!link) throw Error('O link de pagamento não está disponível.');
  location.assign(link);
+}
+submit(payment,async()=>{
+ if (!payment.elements.envio.disabled && payment.elements.envio.value==='agora') {showDelivery('checkout');return;}
+ await checkout();
 });
 options(submission.elements.eixo,axes.map(v=>[v,v]));
 options(submission.elements.coletanea,collections.map(v=>[v,v]));
@@ -243,7 +292,13 @@ submission.elements.modalidade.addEventListener('change',submissionFields);
 $('cancel-edit').addEventListener('click',resetSubmission);
 submit(submission,async()=>{
  const body=new FormData(submission);
- body.set('evento',event.slug);body.set('acao','submeter');body.set('id',editing||crypto.randomUUID());body.set('modalidade',submission.elements.modalidade.value);
+ body.set('modalidade',submission.elements.modalidade.value);
+ if(delivery==='checkout'){
+  if(!payment.reportValidity())return;
+  await checkout(body);return;
+ }
+ body.set('evento',event.slug);body.set('acao',delivery?'entrega':'submeter');
+ body.set('id',delivery?.id||editing||crypto.randomUUID());
  await edge(body);resetSubmission();await load();message('Trabalho enviado para avaliação.');
 });
 $('event').addEventListener('change',()=>run($('event'),async()=>{resetSubmission();payment.reset();await load();}));

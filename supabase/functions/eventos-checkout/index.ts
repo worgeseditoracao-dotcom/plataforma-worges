@@ -9,7 +9,7 @@ const uuid = (value:unknown) => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a
 const isOpen = (value:string|null) => value && Date.parse(value) > Date.now();
 const clean = (value:unknown) => typeof value === 'string' ? value.trim() : '';
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const axes = ['Saúde coletiva e SUS','Atenção clínica e segurança do paciente','Saúde mental e neurociências','Saúde materno-infantil','Reabilitação e cuidado interprofissional','Educação, inovação e pesquisa em saúde'];
+const axes = ['Neurodesenvolvimento e aprendizagem','Saúde mental e cognição','Neurologia clínica e neurociências translacionais','Neuroreabilitação e cuidado interprofissional','Neurociências básicas e métodos de pesquisa'];
 const collections = ['A definir com a equipe','Perspectivas em Pesquisa: Saúde e Ciências Biológicas','Perspectivas em Pesquisa: Educação'];
 
 async function provider(path:string, payload:unknown) {
@@ -50,6 +50,34 @@ async function upload(folder:string, file:FormDataEntryValue|null, tag:string, p
  return path;
 }
 
+async function attachToOrder(form:FormData, order:{id:string,titular:string,produto:string}, before:boolean) {
+ const value = (name:string) => clean(form.get(name));
+ const titulo=value('titulo'), autores=value('autores'), eixo=value('eixo'), modalidade=value('modalidade');
+ const coletanea=value('coletanea');
+ if (!titulo || titulo.length>240 || !autores || autores.length>500 || !axes.includes(eixo) ||
+     !['simples','expandido','completo'].includes(modalidade) ||
+     (order.produto==='capitulo' && modalidade!=='completo') ||
+     (modalidade==='completo' && !collections.includes(coletanea)) || value('termos')!=='on') {
+  throw new TypeError('Revise os dados do trabalho e o aceite.');
+ }
+ const uploaded:string[]=[];
+ try {
+  const folder=order.titular+'/'+order.id;
+  uploaded.push(await upload(folder,form.get('arquivo'),'trabalho'));
+  if (modalidade==='expandido') uploaded.push(await upload(folder,form.get('identificado'),'identificado'));
+  const {data,error}=await db.rpc('evento_anexar_trabalho',{
+   pedido_id:order.id,pessoa:order.titular,antes_do_pagamento:before,
+   dados:{titulo,autores,eixo,modalidade,coletanea:modalidade==='completo'?coletanea:null,
+     arquivo:uploaded[0],identificado:uploaded[1]??null}
+  });
+  if (error) throw error;
+  if (!data) throw new TypeError('Este pedido já recebeu um trabalho ou o prazo de envio terminou.');
+ } catch(error) {
+  if(uploaded.length) await db.storage.from('eventos-trabalhos').remove(uploaded);
+  throw error;
+ }
+}
+
 Deno.serve(async req => {
  if (req.method==='OPTIONS') return new Response(null,{headers});
  if (req.method!=='POST') return reply({error:'Use POST.'},405);
@@ -68,13 +96,27 @@ Deno.serve(async req => {
   if (error) throw error;
   if (!event) return reply({error:'Evento não encontrado.'},404);
 
+  if (body.acao==='entrega') {
+   if (!form || !uuid(body.id)) return reply({error:'Selecione um pedido válido.'},400);
+   const {data:order,error:orderError}=await db.from('eventos_pedidos').select('id,titular,produto,submissao,pago_em')
+    .eq('id',body.id).eq('evento',slug).eq('titular',user.id).maybeSingle();
+   if (orderError) throw orderError;
+   if (!order?.pago_em || order.submissao || Date.now()>Date.parse(order.pago_em)+864000000) {
+    return reply({error:'O envio exige um pedido pago, sem trabalho vinculado e dentro do prazo de 10 dias.'},409);
+   }
+   await attachToOrder(form,order,false);
+   return reply({success:true});
+  }
+
   if (body.acao==='submeter' || body.acao==='banner') {
-   if (!isOpen(body.acao==='banner'?event.banner_ate:event.submissoes_ate)) return reply({error:'Submissões ainda não abertas ou encerradas.'},409);
+   if (body.acao==='banner'&&!isOpen(event.banner_ate)) return reply({error:'O prazo de envio de e-banner está fechado.'},409);
    if (!form || !uuid(body.id)) return reply({error:'Envio inválido.'},400);
-   const {data:orders,error:ordersError} = await db.from('eventos_pedidos').select('id').eq('evento',slug)
-    .not('pago_em','is',null).in('produto',['individual','dupla']).or('titular.eq.'+user.id+',parceiro_email.eq.'+JSON.stringify(user.email.toLowerCase())).limit(1);
+   const {data:orders,error:ordersError} = await db.from('eventos_pedidos').select('id,pago_em,titular,produto').eq('evento',slug)
+    .not('pago_em','is',null).in('produto',['individual','dupla']).or('titular.eq.'+user.id+',parceiro_email.eq.'+JSON.stringify(user.email.toLowerCase()));
    if (ordersError) throw ordersError;
    if (!orders?.length) return reply({error:'A submissão requer inscrição confirmada.'},403);
+   const companion=orders.some(p=>p.produto==='dupla'&&p.titular!==user.id&&Date.now()<=Date.parse(p.pago_em)+864000000);
+   if (body.acao==='submeter'&&!isOpen(event.submissoes_ate)&&!companion) return reply({error:'Submissões gerais fechadas. Para anexar a um pedido pago, use o botão do pedido.'},409);
    const {data:existing,error:lookup} = await db.from('eventos_trabalhos').select('*').eq('id',body.id).eq('evento',slug).eq('titular',user.id).maybeSingle();
    if (lookup) throw lookup;
    if (body.acao==='banner') {
@@ -109,7 +151,7 @@ Deno.serve(async req => {
 
   const product = clean(body.produto);
   if (!['individual','dupla','capitulo'].includes(product) || !['cotacao','checkout'].includes(body.acao)) return reply({error:'Pedido inválido.'},400);
-  const doi = product==='capitulo' && body.doi===true;
+  const doi = product==='capitulo' && (body.doi===true || body.doi==='on');
   const amount = product==='individual'?event.inscricao_centavos:product==='dupla'?event.dupla_centavos:event.capitulo_centavos+(doi?event.doi_centavos:0);
   const coupon = clean(body.cupom).toUpperCase();
   if (coupon && !/^[A-Z0-9-]{2,24}$/.test(coupon)) return reply({error:'Cupom inválido.'},400);
@@ -127,8 +169,11 @@ Deno.serve(async req => {
       (product==='dupla' && (!partnerName || partnerName.length>160 || partnerEmail.length>254 || !emailPattern.test(partnerEmail) || partnerEmail===user.email.toLowerCase()))) {
    return reply({error:'Preencha os dados de cada participante.'},400);
   }
-  const work = product==='capitulo' ? clean(body.submissao) : null;
-  if (product==='capitulo') {
+  const work = (product==='capitulo' && clean(body.submissao)) || null;
+  const attach = body.envio==='agora';
+  if (attach && !form) return reply({error:'Anexe o trabalho antes de continuar.'},400);
+  if (product==='capitulo' && !work && body.aceite_publicacao!=='on') return reply({error:'Confirme as condições de publicação.'},400);
+  if (work) {
    if (!uuid(work)) return reply({error:'Selecione um trabalho completo aprovado.'},400);
    const {data:approved,error:review} = await db.from('eventos_trabalhos').select('id').eq('id',work).eq('evento',slug).eq('titular',user.id).eq('modalidade','completo').eq('status','aprovado').maybeSingle();
    if (review) throw review;
@@ -144,7 +189,8 @@ Deno.serve(async req => {
   if (insert) throw insert;
   const {data:saved,error:lookup} = await db.from('eventos_pedidos').select('*').eq('id',order.id).single();
   if (lookup || !saved) throw Error('order');
-  if (saved.pago_em || Object.entries(order).some(([field,value])=>saved[field]!==value)) return reply({error:'Inicie um novo pedido.'},409);
+  if (saved.pago_em || Object.entries(order).some(([field,value])=>(field!=='submissao' || work) && saved[field]!==value)) return reply({error:'Inicie um novo pedido.'},409);
+  if (attach && form && !saved.submissao) await attachToOrder(form,saved,true);
   if (saved.link) return reply({url:saved.link});
   const labels:Record<string,string> = {individual:'Inscrição individual',dupla:'Inscrição em dupla',capitulo:doi?'Capítulo com ISBN e DOI':'Capítulo com ISBN'};
   const link = await provider('links',{handle,order_nsu:order.id,customer:{email:user.email,name:nome},

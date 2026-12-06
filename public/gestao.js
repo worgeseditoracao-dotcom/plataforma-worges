@@ -549,6 +549,12 @@ async function details(p,content){
 }
 async function openDesk(){
  const user=await(await request('/auth/v1/user')).json();
+ const modalidadeEvento = sessionStorage.getItem('worges-evento-login');
+ if (!admin && ['individual','dupla','capitulo'].includes(modalidadeEvento)) {
+  sessionStorage.removeItem('worges-evento-login');
+  location.replace('/meus-eventos.html?modalidade='+modalidadeEvento);
+  return;
+ }
  const comprar=new URLSearchParams(location.search).get('comprar');if(!admin&&['Bronze','Prata','Ouro'].includes(comprar)){location.replace('/pedido.html?pacote='+comprar);return}
  $('auth').hidden=true;$('desk').hidden=false;
  if (admin && user.app_metadata?.worges_role !== 'admin') {
@@ -617,6 +623,8 @@ async function recoveryForm(token){
  };
 }
 async function startDesk(){
+ const modalidadeEvento=new URLSearchParams(location.search).get('evento_modalidade');
+ if(!admin&&['individual','dupla','capitulo'].includes(modalidadeEvento)) sessionStorage.setItem('worges-evento-login',modalidadeEvento);
  offerRecovery();
  if (admin && new URLSearchParams(location.search).get('senha') === 'atualizada') {
   tell('Senha atualizada. Entre com seu e-mail e a nova senha.');
