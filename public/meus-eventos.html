@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus eventos | Worges Editoração</title><link rel="stylesheet" href="/eventos.css"><script type="module" src="/eventos.js"></script></head>
+<body>
+<header class="site-header"><div class="shell nav"><a href="/" aria-label="Worges Editoração"><img src="/worges-logo.png" width="55" height="55" alt="Worges Editoração"></a><nav><a href="/eventos">Congressos e simpósios</a><a id="account" href="/gestao.html">Área do Autor</a></nav></div></header>
+<main class="shell dashboard">
+<section class="section"><h1 id="heading">Meus eventos</h1><p id="intro">Acompanhe inscrições, trabalhos e certificados dos eventos Worges.</p><p id="msg" role="status" aria-live="polite"></p></section>
+<section class="panel" id="signin" hidden><h2>Entre na sua conta</h2><p>Use o mesmo acesso da plataforma Worges.</p><a id="login-link" href="/gestao.html" class="button dark">Acessar minha conta</a></section>
+<div id="desk" hidden>
+<section class="panel"><label>Evento<select id="event"></select></label></section>
+<section class="panel" id="enroll" hidden>
+<h2>Inscrição e pagamento</h2><p id="registration-note"></p>
+<form id="payment">
+<div class="fields"><label>Modalidade<select name="produto"><option value="individual">Individual</option><option value="dupla">Em dupla</option><option value="capitulo">Publicar capítulo aprovado</option></select></label><label>Seu nome completo<input name="nome" autocomplete="name" maxlength="160" required></label></div>
+<div class="fields" id="duo" hidden><label>Nome da segunda pessoa<input name="parceiro_nome" maxlength="160"></label><label>E-mail da segunda pessoa<input name="parceiro_email" type="email" maxlength="254"></label></div>
+<div id="chapter" hidden><label>Trabalho completo aprovado<select name="submissao"></select></label><label class="check"><input type="checkbox" name="doi">Incluir DOI individual do capítulo</label></div>
+<div class="fields"><label>Cupom de desconto<input name="cupom" maxlength="24" autocomplete="off" placeholder="Código, se tiver"></label></div>
+<output id="quote" for="payment"></output><div class="actions"><button id="apply" type="button">Aplicar cupom</button><button id="pay" type="submit">Pagar pela InfinitePay</button></div>
+</form>
+</section>
+<section class="panel"><h2>Inscrições e pedidos</h2><ul class="results" id="orders"></ul></section>
+<section class="panel"><h2>Trabalhos</h2><p id="submission-note"></p><ul class="results" id="works"></ul>
+<form id="submission" hidden>
+<h3 id="submission-title">Enviar trabalho</h3><button type="button" id="cancel-edit" hidden>Cancelar ajuste</button>
+<div class="fields"><label>Modalidade<select name="modalidade"><option value="simples">Resumo simples</option><option value="expandido">Resumo expandido</option><option value="completo">Trabalho completo</option></select></label><label>Eixo temático<select name="eixo"></select></label></div>
+<label>Título<input name="titulo" maxlength="240" required></label>
+<label>Autores e coautores<textarea name="autores" maxlength="500" required></textarea></label>
+<label id="collection" hidden>Coletânea de interesse, sujeita à confirmação editorial<select name="coletanea"></select></label>
+<label><span id="file-label">Trabalho em Word ou PDF</span><input name="arquivo" type="file" accept=".docx,.pdf" required></label>
+<label id="identified" hidden>Versão com identificação<input name="identificado" type="file" accept=".docx,.pdf"></label>
+<p class="muted">Limite de 10 MB por arquivo. Use o modelo disponível na <a href="/eventos#modelos">página do evento</a>.</p>
+<label class="check"><input name="termos" type="checkbox" required>Li as orientações do evento e confirmo que os autores autorizam esta submissão.</label>
+<button type="submit">Enviar para avaliação</button>
+</form>
+</section>
+<section class="panel" id="cert-section"><h2>Certificados</h2><ul class="results" id="certificates"></ul></section>
+<div id="staff" hidden>
+<section class="panel"><h2>Prazos do evento</h2><p>Use o horário de Brasília. Preencha um prazo futuro para habilitar a etapa respectiva. Campo vazio mantém a etapa fechada.</p>
+<form id="dates"><div class="fields">
+<label>Encerramento do evento<input type="date" name="fim" required></label>
+<label>Inscrições até<input type="datetime-local" name="inscricoes_ate"></label>
+<label>Submissões até<input type="datetime-local" name="submissoes_ate"></label>
+<label>Envio de e-banner até<input type="datetime-local" name="banner_ate"></label>
+<label>Pagamento de publicação até<input type="datetime-local" name="publicacao_ate"></label>
+</div><label class="check"><input type="checkbox" required>Confirmei a programação, o edital e o calendário antes de habilitar as etapas.</label><button>Salvar prazos</button></form></section>
+<section class="panel"><h2>Cupons</h2><form id="coupon"><div class="fields"><label>Código<input name="codigo" required pattern="[A-Za-z0-9\-]{2,24}" maxlength="24"></label><label>Desconto (%)<input name="percentual" type="number" min="1" max="95" required></label><label>Válido até (Brasília)<input name="valido_ate" type="datetime-local" required></label></div><button>Salvar cupom</button></form><ul class="results" id="coupons"></ul></section>
+<section class="panel"><h2>Liberar certificado em PDF</h2><form id="issue">
+<div class="fields"><label>Tipo<select name="tipo"><option value="participacao">Participação</option><option value="apresentacao">Apresentação</option><option value="publicacao">Publicação</option></select></label><label>Inscrição ou trabalho<select name="referencia" required></select></label></div>
+<label class="check" id="partner-label" hidden><input name="parceiro" type="checkbox">Emitir para a segunda pessoa da dupla</label>
+<label>PDF do certificado<input name="arquivo" type="file" accept=".pdf" required></label>
+<label class="check"><input name="validado" type="checkbox" required>Conferi o nome e confirmei a carga horária, a apresentação ou a publicação, conforme o certificado.</label>
+<button>Disponibilizar na Área do Autor</button></form></section>
+</div>
+</div>
+</main>
+<footer><div class="shell"><strong>Worges Editoração</strong><a href="/eventos">Página de eventos</a></div></footer>
+</body></html>
