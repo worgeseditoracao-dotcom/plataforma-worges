@@ -130,7 +130,7 @@ function workItem(work) {
  const item=element('li','');
  const pending=orders.some(p=>p.id===work.id&&p.submissao===work.id&&!p.pago_em);
  item.append(element('strong',work.titulo),element('div',labels[work.modalidade]+' · '+(pending?'Arquivo anexado · aguardando pagamento':labels[work.status])+' · '+work.eixo));
- if (staff) item.append(element('div',work.autores));
+ if (staff) {item.className=work.status;item.append(element('div',work.autores));}
  if (work.coletanea) item.append(element('div','Coletânea de interesse · '+work.coletanea));
  if (work.parecer) item.append(element('p',work.parecer));
  for (const [field,label] of [['arquivo','Baixar trabalho'],['identificado','Baixar versão identificada'],['banner','Baixar e-banner']]) {
@@ -167,6 +167,7 @@ function orderItem(order) {
  const item=element('li','');
  item.append(element('strong',labels[order.produto]+' · '+money(order.valor)),element('div',(order.pago_em?'Pagamento confirmado em '+date(order.pago_em):'Aguardando pagamento')+' · Pedido de '+date(order.criado_em)));
  if (staff) {
+  item.className=order.pago_em?'paid':'waiting';
   item.append(element('div',order.nome+(order.parceiro_nome?' + '+order.parceiro_nome+' ('+order.parceiro_email+')':'')));
   if (order.cupom) item.append(element('div','Cupom · '+order.cupom));
   if (order.pago_em && !order.submissao) item.append(element('div','Prazo para anexar, se aplicável · '+date(deadline(order))));
@@ -191,6 +192,97 @@ function partnerSwitch() {
  $('partner-label').hidden=issue.elements.tipo.value!=='participacao'||!orders.some(p=>p.id===issue.elements.referencia.value&&p.produto==='dupla');
  issue.elements.parceiro.checked=false;
 }
+let staffView='overview',staffEvent='';
+function buildStaff(certificates,coupons){
+ if(staffEvent!==event.slug){
+  staffEvent=event.slug;staffView='overview';issue.reset();$('coupon').reset();
+ }
+ const paid=orders.filter(o=>o.pago_em),pending=orders.length-paid.length;
+ const people=paid.reduce((n,o)=>n+(o.produto==='dupla'?2:o.produto==='individual'?1:0),0);
+ const revenue=paid.reduce((n,o)=>n+o.valor,0);
+ const groups={
+  overview:['Visão geral',$('overview')],
+  orders:['Inscrições e pedidos',$('orders').closest('section')],
+  works:['Trabalhos',$('works').closest('section')],
+  certificates:['Certificados',$('cert-section'),issue.closest('section')],
+  dates:['Prazos',$('dates').closest('section')],
+  coupons:['Cupons',$('coupons').closest('section')]
+ };
+ const bar=$('staff-nav'),summary=$('summary'),overview=$('overview');
+ bar.replaceChildren();summary.replaceChildren();overview.replaceChildren();
+ $('summary-date').textContent=event.inicio.split('-').reverse().join('/')+'  ·  '+event.horas+' horas';
+ const tabs={};
+ function show(key){
+  staffView=key;
+  for(const [name,[, ...sections]] of Object.entries(groups)){
+   for(const section of sections)section.hidden=key!==name;
+   tabs[name].setAttribute('aria-pressed',String(key===name));
+  }
+  $('event-tools').hidden=!['orders','works','certificates'].includes(key);
+  $('event-search').value='';
+  const statuses=key==='orders'?[['pago','Pagos'],['pendente','Aguardando pagamento'],['dupla','Em dupla'],['individual','Individuais'],['capitulo','Capítulos']]:key==='works'?['recebido','ajustes','aprovado','recusado'].map(k=>[k,labels[k]]):['participacao','apresentacao','publicacao'].map(k=>[k,labels[k]]);
+  options($('event-filter'),[['','Todos'],...statuses]);
+  if(!$('event-tools').hidden)filterList();
+ }
+ for(const [key,[label]] of Object.entries(groups)){
+  tabs[key]=element('button',label);tabs[key].onclick=()=>show(key);bar.append(tabs[key]);
+ }
+ for(const [label,value,detail,key] of [
+  ['Participantes',people,'Inscrições pagas','orders'],
+  ['Recebido',money(revenue),paid.length+' pedidos pagos','orders'],
+  ['Aguardando pagamento',pending,'Pedidos em aberto','orders'],
+  ['Trabalhos',works.length,works.filter(w=>w.status==='recebido').length+' recebidos','works'],
+  ['Certificados',certificates.length,'PDFs liberados','certificates']
+ ]){
+  const b=element('button','');b.append(element('span',label),element('strong',String(value)),element('small',detail));b.onclick=()=>show(key);summary.append(b);
+ }
+ function block(title,target){
+  const panel=element('section','');panel.className='panel';
+  const top=element('div',''),button=element('button','Gerenciar →');button.onclick=()=>show(target);
+  top.append(element('h2',title),button);panel.append(top);overview.append(panel);return panel;
+ }
+ const stages=block('Calendário do evento','dates');
+ for(const [key,label] of [['inscricoes_ate','Inscrições'],['submissoes_ate','Submissões'],['banner_ate','E-banner'],['publicacao_ate','Publicação']]){
+  const row=element('div',''),badge=element('span',open(event[key])?'Aberto':event[key]?'Encerrado':'Fechado');
+  badge.className=open(event[key])?'state enabled':'state';
+  row.append(element('strong',label),element('small',event[key]?date(event[key]):'Sem prazo'),badge);stages.append(row);
+ }
+ stages.append(element('small','Horário de Brasília'));
+ const review=block('Avaliação científica','works');
+ for(const key of ['recebido','ajustes','aprovado','recusado']){
+  const n=works.filter(w=>w.status===key).length, row=element('div',''),progress=element('progress','');
+  progress.max=works.length||1;progress.value=n;progress.setAttribute('aria-label',labels[key]);
+  row.append(element('span',labels[key]),progress,element('strong',String(n)));review.append(row);
+ }
+ const finance=block('Pagamentos por modalidade','orders');
+ for(const key of ['individual','dupla','capitulo']){
+  const group=paid.filter(o=>o.produto===key),row=element('div','');
+  row.append(element('span',labels[key]+' ('+group.length+')'),element('strong',money(group.reduce((n,o)=>n+o.valor,0))));finance.append(row);
+ }
+ const promo=block('Cupons','coupons');
+ promo.append(element('p',coupons.filter(c=>open(c.valido_ate)).length+' ativos · '+orders.filter(o=>o.cupom&&o.pago_em).length+' pedidos pagos com desconto'));
+ const current={orders,works,certificates};
+ function filterList(){
+  const term=$('event-search').value.trim().toLowerCase(),status=$('event-filter').value;
+  const entries=current[staffView];let hits=0;
+  entries.forEach((record,i)=>{
+   const row=$(staffView).children[i];
+   const match=(!term||row.textContent.toLowerCase().includes(term))&&(!status||[record.produto,record.tipo,record.status,staffView==='orders'?(record.pago_em?'pago':'pendente'):''].includes(status));
+   row.hidden=!match;if(match)hits++;
+  });
+  $('match-count').textContent=hits+' de '+entries.length;
+ }
+ $('event-search').oninput=filterList;$('event-filter').onchange=filterList;
+ $('export-orders').onclick=()=>{
+  const rows=[['Pedido','Nome','Modalidade','Participante 2','Situação','Valor (R$)','Pagamento','Cupom'],...orders.map(o=>[o.id,o.nome,labels[o.produto],o.parceiro_nome,o.pago_em?'Pago':'Pendente',(o.valor/100).toFixed(2).replace('.',','),o.pago_em?date(o.pago_em):'',o.cupom])];
+  const cell=v=>'"'+String(v??'').replace(/^[\s]*[=+@-]/,"'$&").replaceAll('"','""')+'"';
+  const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(row=>row.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+  const a=element('a','');a.href=url;a.download='pedidos-'+event.slug+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+ };
+ $('export-orders').disabled=!orders.length;
+ show(staffView);
+}
+
 async function load() {
  const safeSlug=$('event').value;
  event=events.find(e=>e.slug===safeSlug);
@@ -204,6 +296,10 @@ async function load() {
  list('works',works,'Nenhum trabalho enviado.',workItem);
  list('certificates',certificates,'Nenhum certificado disponível.',record=>{
   const item=element('li',labels[record.tipo]+' · '+date(record.emitido_em));
+  if(staff&&record.pedido){
+   const order=orders.find(o=>o.id===record.pedido);
+   if(order)item.append(element('strong',record.titular===order.titular?order.nome:order.parceiro_nome||'Participante'));
+  }
   if (record.trabalho) item.append(element('div',works.find(w=>w.id===record.trabalho)?.titulo||''));
   item.append(action('Baixar PDF',()=>download('eventos-certificados',record.arquivo,'Certificado Worges - '+labels[record.tipo]+'.pdf')));
   return item;
@@ -214,6 +310,7 @@ async function load() {
   $('dates').elements.fim.value=event.fim;
   list('coupons',coupons,'Nenhum cupom cadastrado.',c=>element('li',c.codigo+' · '+c.percentual+'% · até '+date(c.valido_ate)));
   certificateChoices();
+  buildStaff(certificates,coupons);
  } else {
   const registered=orders.some(p=>p.produto!=='capitulo'&&p.pago_em);
   $('registration-note').textContent=open(event.inscricoes_ate)?'Inscrições até '+date(event.inscricoes_ate)+'.':'As inscrições estão fechadas. Acompanhe os comunicados na página do evento.';
@@ -232,6 +329,8 @@ async function start() {
  if(chosenMode&&!staff) payment.elements.produto.value=chosenMode;
  $('account').textContent=staff?'Painel administrativo':'Área do Autor';
  if (staff) {
+  document.body.classList.add('event-team');
+  $('staff-dashboard').hidden=$('staff-tools').hidden=false;
   $('heading').textContent='Gestão de eventos';
   $('intro').textContent='Acompanhe inscrições, avalie trabalhos e libere certificados.';
  }
@@ -301,7 +400,14 @@ submit(submission,async()=>{
  body.set('id',delivery?.id||editing||crypto.randomUUID());
  await edge(body);resetSubmission();await load();message('Trabalho enviado para avaliação.');
 });
-$('event').addEventListener('change',()=>run($('event'),async()=>{resetSubmission();payment.reset();await load();}));
+$('event').addEventListener('change',()=>run($('event'),async()=>{
+ const previous=event;
+ resetSubmission();payment.reset();
+ if(staff)$('desk').inert=true;
+ try{await load()}
+ catch(error){event=previous;$('event').value=previous.slug;throw error}
+ finally{if(staff)$('desk').inert=false}
+}));
 submit($('dates'),async()=>{
  const data=formData($('dates'));
  for(const field of ['inscricoes_ate','submissoes_ate','banner_ate','publicacao_ate']) data[field]=timestamp(data[field]);

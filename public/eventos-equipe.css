@@ -1,0 +1,50 @@
+.event-team{background:#f3f6fa;color:#19293e;--line:#dae3ef;--muted:#526780;--teal:#145784}
+.event-team [hidden]{display:none!important}
+.event-team .shell{width:min(1360px,94%)}
+.event-team .nav img{background:white;padding:4px}
+.event-team .section{padding:1.3rem 0 0}
+.event-team h1{font:720 clamp(1.75rem,3vw,2.45rem)/1.15 system-ui;letter-spacing:-.035em;margin:0}
+.event-team #intro{color:var(--muted);margin:.35rem 0}
+.event-team h2{font:700 1.16rem/1.3 system-ui;letter-spacing:-.015em;margin:0}
+.event-team button{padding:.62rem .95rem;background:#164e78;font-size:.92rem;font-weight:650;justify-content:center}
+.event-team .panel{padding:1.15rem;border-radius:16px;min-width:0}
+.event-team #event-picker{display:flex;align-items:center;gap:1rem;flex-wrap:wrap;background:linear-gradient(115deg,#172a46,#403466 63%,#135678);color:white;padding:1rem 1.3rem}
+.event-team #event-picker label{flex:1 1 310px;min-width:0;margin:0;font-size:.83rem;color:#e6e6ff}
+.event-team #event{font-size:1rem;background:white;color:#172a46}
+#staff-tools,#event-tools,#staff-nav,#overview section>div{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
+#staff-tools button{color:#17314f;background:#fff}
+#staff-tools button:disabled{opacity:.7;cursor:not-allowed}
+#summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.8rem}
+#summary button{display:grid;text-align:left;justify-content:stretch;align-content:space-between;gap:.23rem;background:white;color:#213652;padding:1rem;border:1px solid #dbe3ee;border-radius:15px;box-shadow:0 4px 12px #22334805}
+#summary button:before{content:"";width:2.1rem;height:4px;border-radius:3px;background:#2464bf;margin-bottom:.35rem}
+#summary button:nth-child(2):before{background:#067b61}
+#summary button:nth-child(3):before{background:#de9125}
+#summary button:nth-child(4):before{background:#8b4eb7}
+#summary button:nth-child(5):before{background:#c43172}
+#summary strong{font-size:clamp(1.2rem,1.8vw,1.65rem);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#summary small,#overview small,#match-count{color:#51627a;font-weight:450;font-size:.84rem}
+#staff-nav{margin:1.15rem 0;gap:.4rem}
+#staff-nav button,#overview button{color:#254664;background:none}
+#staff-nav button[aria-pressed=true]{background:#1b3150;color:white}
+#event-tools{margin-bottom:1rem}
+#event-tools input,#event-tools select{padding:.7rem;border-radius:10px;border:1px solid #bbcadd;font:inherit;min-width:0;background:white;color:#243b56}
+#event-tools input{flex:1 1 200px}
+#overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-bottom:2rem}
+#overview section{margin:0}
+#overview section>div{justify-content:space-between;padding:.72rem 0;border-top:1px solid #ebeff4;font-size:.94rem}
+#overview section>div:first-child{border:0;padding:0 0 .6rem}
+#overview button{padding:.35rem;color:#155780}
+#overview progress{accent-color:#3463a2;flex:1;min-width:3rem;height:.9rem}
+#overview div>span:first-child{min-width:9.5rem}
+#overview .state{font-size:.8rem;font-weight:650;color:#5e5268;background:#f3eff6;padding:.15rem .65rem;border-radius:20px}
+#overview .enabled{background:#def6ee;color:#0a6048}
+.event-team .results li{background:#fafbfd;border-radius:10px;padding:1rem}
+.event-team .results .paid,.event-team .results .aprovado{border-left:4px solid #088266}
+.event-team .results .waiting,.event-team .results .ajustes{border-left:4px solid #cf8019}
+.event-team .results .recebido{border-left:4px solid #2868b5}
+.event-team .results .recusado{border-left:4px solid #ac2959}
+.event-team #works textarea{min-height:6rem;margin-top:.6rem}
+.event-team #orders li:is(.paid,.waiting){display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:.6rem}
+.event-team #msg:not(:empty){background:#fff;padding:.8rem;border-left:4px solid #276486}
+@media(max-width:970px){#summary{grid-template-columns:repeat(3,minmax(0,1fr))}#overview{grid-template-columns:1fr}}
+@media(max-width:620px){#summary{grid-template-columns:repeat(2,minmax(0,1fr))}#summary button:last-child{grid-column:span 2}#summary button{padding:.75rem}.event-team #orders li:is(.paid,.waiting){grid-template-columns:1fr}.event-team #event{font-size:.88rem}#staff-nav button{flex:1 1 42%;font-size:.83rem;padding:.6rem .35rem}.event-team .dashboard,.event-team #desk,.event-team #event-picker{min-width:0}}

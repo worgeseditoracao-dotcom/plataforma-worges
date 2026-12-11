@@ -106,7 +106,7 @@ if (admin) {
  }
  for (const [key,label] of choices.etapa_editorial) $('filter-stage').add(new Option(label,key || 'a_definir'));
 }
-function reset(){editing=null;if(admin)$('editor-title').textContent='Cadastrar projeto';HTMLFormElement.prototype.reset.call($('project'));$('project').elements.valor.value='0';$('project').elements.orcado.value='';$('project').elements.andamento.value='Recebido';$('project').elements.data_projeto.value=new Date().toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'});}
+function reset(){editing=null;if(admin)$('project').elements.email.required=true;if(admin)$('editor-title').textContent='Cadastrar projeto';HTMLFormElement.prototype.reset.call($('project'));$('project').elements.valor.value='0';$('project').elements.orcado.value='';$('project').elements.andamento.value='Recebido';$('project').elements.data_projeto.value=new Date().toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'});}
 $('reset').onclick=reset;
 $('project').onsubmit=async e=>{
  e.preventDefault();const f=e.target,data=Object.fromEntries(new FormData(f));
@@ -123,7 +123,21 @@ $('project').onsubmit=async e=>{
 async function allRows(path){
  const result=[];for(let offset=0;;offset+=500){const rows=await(await request(path+'&limit=500&offset='+offset)).json();result.push(...rows);if(rows.length<500)return result;}
 }
-async function loadProjects(){projects=await allRows('/rest/v1/projetos_painel?select=*&order=data_projeto.desc,id');if(admin)updateMonthOptions();render();}
+function agreedDates(p){
+ const note=p.andamento?.split('Agenda combinada: ')[1];
+ if(!note||p.cronograma?.pausado||p.revisao_devolvida_em)return p;
+ const dates={};
+ for(const [,label,day,month,year] of note.matchAll(/(Capa|Miolo|Revisão) (\d{2})\/(\d{2})\/(\d{4})/g)){
+  const key=label==='Capa'?(dates.capa?'segunda_capa':'capa'):label==='Miolo'?'diagramacao':'revisao';
+  dates[key]=year+'-'+month+'-'+day;
+ }
+ if(Object.keys(dates).length)p.cronograma={...dates,publicacao:p.prazo,combinado:true};
+ return p;
+}
+async function loadProjects(){
+ projects=(await allRows('/rest/v1/projetos_painel?select=*&order=data_projeto.desc,id')).map(agreedDates);
+ if(admin)updateMonthOptions();render();
+}
 async function certificateAPI(body){
  const r=await fetch(host+'/functions/v1/certificado-obra',{method:'POST',headers:{Authorization:'Bearer '+session.access_token,apikey:key,'Content-Type':'application/json'},body:JSON.stringify(body)});
  if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.mensagem||e.error||'Falha na emissão. Tente novamente.')}
@@ -250,7 +264,7 @@ function calendario(rows){
   continue;
  }
  if(c.pausado)section.append(element('p',p.obra+' · Aguardando análise do autor. Prazo pausado. Saldo para a diagramação: '+c.saldo_diagramacao+' dia(s) útil(eis).'));
- for(const [campo,nome] of [['capa','Duas propostas de capa'],['revisao','Entrega do texto revisado'],['diagramacao','Entrega do livro diagramado'],['publicacao','Publicação prevista']])if(c[campo])eventos.push({data:c[campo],obra:p.obra,nome,provisorio:c.provisorio});
+ for(const [campo,nome] of [['capa',c.segunda_capa?'Primeira proposta de capa':'Duas propostas de capa'],['segunda_capa','Segunda proposta de capa'],['revisao','Entrega do texto revisado'],['diagramacao','Entrega do livro diagramado'],['publicacao','Publicação prevista']])if(c[campo])eventos.push({data:c[campo],obra:p.obra,nome,provisorio:c.provisorio});
  }
  if(!eventos.length){if(section.children.length===1)section.append(element('p','As previsões aparecem após o registro do pagamento.'))}
  else{
@@ -302,6 +316,7 @@ function editProject(project) {
  editing = project.id;
  $('editor-title').textContent = 'Editar projeto: ' + project.obra;
  const form = $('project');
+ form.elements.email.required=Boolean(project.email);
  for (const [name] of fields) {
   const input = form.elements[name];
   if (name === 'revisao_adicional') input.checked = project.revisao_adicional;
@@ -433,7 +448,8 @@ function teamSchedule(rows,directory=false){
    }
    const c=p.cronograma||{};
    const milestones=[
-    [c.capa,'Propostas de capa',p.capa_enviada_em],
+    [c.capa,c.segunda_capa?'Primeira proposta de capa':'Propostas de capa',p.capa_enviada_em],
+    [c.segunda_capa,'Segunda proposta de capa',p.capa_enviada_em],
     [c.revisao,'Revisão do texto',p.revisao_enviada_em],
     [c.diagramacao,'Diagramação',p.prova_enviada_em],
     [p.finalizacao_prevista_em,'Finalização',p.arquivos_finais_enviados_em],
@@ -443,7 +459,7 @@ function teamSchedule(rows,directory=false){
    else if(!milestones.some(([date])=>date))pending.push([p,p.tipo_projeto==='capitulo'?'Data da coletânea a definir':'Sem previsão',situacaoLabel[p.situacao_comercial]||'A conferir','neutral']);
    for(const [date,label,sent] of milestones){
     if(!date)continue;
-    const [state,tone]=sent?['Enviado em '+dateLabel(sent),'done']:isPublished(p)?['Obra publicada','done']:c.pausado?['Pausado','wait']:c.provisorio?['Aguardando original','wait']:date<today?['Conferir entrega','late']:date===today?['Hoje','today']:['Previsto','neutral'];
+    const [state,tone]=sent?['Enviado em '+dateLabel(sent),'done']:isPublished(p)?['Obra publicada','done']:c.pausado?['Pausado','wait']:c.provisorio?['Aguardando original','wait']:date<today?['Conferir entrega','late']:date===today?['Hoje','today']:c.combinado?['Combinado','done']:['Previsto','neutral'];
     if(!dates.has(date))dates.set(date,[]);
     dates.get(date).push([p,label,state,tone]);
    }

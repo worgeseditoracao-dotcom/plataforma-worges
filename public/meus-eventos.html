@@ -1,13 +1,19 @@
 <!doctype html>
 <html lang="pt-BR">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus eventos | Worges Editoração</title><link rel="stylesheet" href="/eventos.css"><script type="module" src="/eventos.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Meus eventos | Worges Editoração</title><link rel="stylesheet" href="/eventos.css"><script type="module" src="/eventos.js?v=equipe1211"></script><link rel="stylesheet" href="/eventos-equipe.css"></head>
 <body>
 <header class="site-header"><div class="shell nav"><a href="/" aria-label="Worges Editoração"><img src="/worges-logo.png" width="55" height="55" alt="Worges Editoração"></a><nav><a href="/eventos">Congressos e simpósios</a><a id="account" href="/gestao.html">Área do Autor</a></nav></div></header>
 <main class="shell dashboard">
 <section class="section"><h1 id="heading">Meus eventos</h1><p id="intro">Acompanhe inscrições, trabalhos e certificados dos eventos Worges.</p><p id="msg" role="status" aria-live="polite"></p></section>
 <section class="panel" id="signin" hidden><h2>Entre na sua conta</h2><p>Use o mesmo acesso da plataforma Worges.</p><a id="login-link" href="/gestao.html" class="button dark">Acessar minha conta</a></section>
 <div id="desk" hidden>
-<section class="panel"><label>Evento<select id="event"></select></label></section>
+<section class="panel" id="event-picker"><label>Evento<select id="event"></select></label>
+<div id="staff-tools" hidden><strong id="summary-date"></strong><button id="export-orders">Exportar pedidos CSV</button></div></section>
+<div id="staff-dashboard" hidden>
+<div id="summary"></div><nav id="staff-nav" aria-label="Gestão do evento"></nav>
+<div id="overview"></div>
+<div id="event-tools" hidden><input type="search" id="event-search" placeholder="Buscar nesta lista" aria-label="Buscar nesta lista"><select id="event-filter" aria-label="Filtrar lista"></select><span id="match-count" role="status"></span></div>
+</div>
 <section class="panel checkout-focus" id="enroll" hidden>
 <h2>Inscrição e pagamento</h2><p id="registration-note"></p>
 <form id="payment">
