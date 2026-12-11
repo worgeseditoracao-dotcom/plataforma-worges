@@ -132,3 +132,11 @@ th,td { padding:.7rem; border-bottom:1px solid var(--line); vertical-align:top; 
  .agenda-actions button,.phone-edit{min-height:2.6rem}
  .agenda-row .contact-info a{padding-block:.35rem}
 }
+
+.doc-editor{background:#f7fafc;border:1px solid #c7d9de;border-radius:12px;margin:12px 0;padding:14px;white-space:normal}
+.doc-editor summary{cursor:pointer;font-weight:700;color:#104a62}
+.doc-editor form:not([hidden]){display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(265px,100%),1fr));align-items:end}
+.doc-editor form :is(p,button,label:has(textarea)){grid-column:1/-1}
+.doc-editor label{display:grid;gap:4px;font-size:14px;font-weight:600}
+.doc-editor :is(input,textarea){width:100%;min-width:0;box-sizing:border-box;padding:10px;font:inherit;font-weight:400;border:1px solid #b2c5ce;border-radius:8px;background:white;color:#123047}
+.doc-editor form button{justify-self:start;white-space:normal}

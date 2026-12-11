@@ -204,11 +204,86 @@ function documents(p,kind){
  }
  return box;
 }
+function editorDocumento(p,orc){
+ const chapter=p.tipo_projeto==='capitulo',pack=p.pacote||'';
+ const prata=/prata|ouro/i.test(pack),ouro=/ouro/i.test(pack),standard=prata||/bronze/i.test(pack);
+ const services=standard?['Diagramação profissional do e-book em PDF','Duas propostas de capa para a edição digital','Ficha catalográfica preparada pela Worges Editoração','Registro de ISBN digital','Identificação da editora e conselho editorial','Padronização editorial, sumário e paginação',
+ ...(prata?['PDF para impressão e capa física com orelhas','ISBN físico, QR Code e código de barras']:[]),
+ ...(ouro||p.revisao_adicional?['Revisão ortográfica e gramatical']:[]),...(ouro?['E-book Kindle em EPUB refluível']:[])].join('\n'):'';
+ const box=element('details',''),form=element('form',''),msg=element('p','');
+ box.className='doc-editor';
+ box.append(element('summary',orc?'Criar orçamento e termo de publicação':'Ficha do certificado de publicação'),form);
+ form.append(element('p',orc?'Confira os serviços e as condições da contratação. O PDF só ficará disponível ao autor quando você o anexar em Orçamentos.':'Confira os créditos e os registros da edição publicada. Deixe em branco os identificadores que não se aplicam. A ficha salva vale para as próximas emissões.'));
+ const fields=orc?[
+ ['nome','Contato',p.autor,true],['telefone','WhatsApp',p.whatsapp],['email','E-mail',p.email],
+ ['obra','Obra',p.obra,true],['pacote','Pacote',/^(ouro|prata|bronze)$/i.test(pack)?'Pacote '+pack:pack,true],
+ ['organizacao','Organização da coletânea, se houver','',false,'area'],
+ ['servicos','Serviços e entregas, um por linha',services,true,'area'],
+ ['base','Preço de referência (R$), se houver desconto','',false,'number'],
+ ['total','Total proposto (R$)',p.valor_orcado_centavos==null?'':(p.valor_orcado_centavos/100).toFixed(2),true,'number'],
+ ['pagamento','Condições de pagamento',standard?'Pix ou cartão em até 5 vezes sem juros.':'',true],
+ ['prazo','Prazo e início da contagem',p.finalizacao_prevista_em?'Previsão de finalização em '+dateLabel(p.finalizacao_prevista_em)+'.':'',true]
+ ]:[
+ ['titulo',chapter?'Título do capítulo':'Título do livro',p.obra,true],
+ ['autoria','Nome completo para o certificado',p.autor,true],
+ ['credito','Crédito antes do título (opcional)',''],
+ ...(chapter?[['coletanea','Título da coletânea e volume','',true],['numero','Número do capítulo',''],['paginas','Páginas','']]:[]),
+ ['edicao','Edição, formato e ano',chapter||/bronze/i.test(pack)?'Edição digital':prata?'Edição digital e física':'',true],
+ ['isbn',chapter?'ISBN da coletânea':'ISBN da edição ou das edições',''],
+ ['doi',chapter?'DOI do capítulo':'DOI do livro','']
+ ];
+ for(const [name,label,value,required,type] of fields){
+  const l=element('label',label),input=document.createElement(type==='area'?'textarea':'input');
+  input.name=name;input.required=!!required;
+  if(type==='area')input.rows=name==='servicos'?9:2;
+  else input.type=type||'text';
+  if(type==='number'){input.min='0';input.step='0.01'}
+  if(name==='doi'){input.pattern='10[.][0-9]{4,9}/\\S+';input.placeholder='10.xxxx/identificador'}
+  input.value=value||'';l.append(input);form.append(l);
+ }
+ const submit=element('button',orc?'Baixar orçamento e termo em PDF':'Salvar ficha do certificado');
+ submit.type='submit';msg.setAttribute('role','status');form.append(submit,msg);
+ const folder=p.id+'/ficha-certificado';
+ if(!orc){
+  form.hidden=true;
+  box.ontoggle=async()=>{
+   if(!box.open||!form.hidden)return;
+   try{
+    const list=await(await request('/storage/v1/object/list/documentos-editoriais','POST',{prefix:folder,limit:1,sortBy:{column:'created_at',order:'desc'}})).json();
+    if(list.length){
+     const d=await(await request('/storage/v1/object/authenticated/documentos-editoriais/'+folder+'/'+encodeURIComponent(list[0].name))).json();
+     for(const [key] of fields)if(d[key]!=null)form.elements[key].value=d[key];
+    }
+    form.hidden=false;
+   }catch{box.open=false;tell('Não foi possível carregar a ficha. Abra novamente.')}
+  };
+ }
+ form.onsubmit=async e=>{
+  e.preventDefault();e.stopPropagation();submit.disabled=true;msg.textContent='';
+  try{
+   const dados=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,v.trim()]));
+   if(orc){
+    if(dados.base&&Number(dados.base)<Number(dados.total))throw Error('O preço de referência é menor que o total.');
+    const r=await certificateAPI({projeto:p.id,acao:'orcamento',dados});
+    saveFile(await r.blob(),'Orçamento e termo '+dados.obra.slice(0,75)+'.pdf');
+    msg.textContent='PDF gerado. Confira as duas páginas antes de anexar.';
+   }else{
+    await request('/storage/v1/object/documentos-editoriais/'+folder+'/'+crypto.randomUUID()+'.json','POST',dados);
+    msg.textContent='Ficha salva. Confira o PDF da equipe sem consumir a emissão do autor.';
+   }
+  }catch(err){msg.textContent=err.message}finally{submit.disabled=false}
+ };
+ return box;
+}
 function commercial(p){
  const el=element('div','');el.className='commercial';
  el.append(element('strong',p.pacote+' · '+(situacaoLabel[p.situacao_comercial]||'A conferir')),
  element('p','Orçamento: '+(p.valor_orcado_centavos==null?'a conferir':money(p.valor_orcado_centavos))+' · Recebido: '+(p.pago_centavos>0?money(p.pago_centavos):'sem valor registrado')));
  if(p.valor_orcado_centavos!=null&&p.pago_centavos>0&&p.valor_orcado_centavos!==p.pago_centavos)el.append(element('p','Diferença a conferir entre proposta e pagamento: '+money(p.valor_orcado_centavos-p.pago_centavos)));
+ if(admin){
+  if(p.tipo_projeto==='livro')el.append(editorDocumento(p,true));
+  el.append(editorDocumento(p,false));
+ }
  el.append(documents(p,'orcamento'),documents(p,'nota'));return el;
 }
 let active='todos',grid=false;

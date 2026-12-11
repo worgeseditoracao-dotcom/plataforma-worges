@@ -31,8 +31,7 @@ async function paymentCheck(body:Record<string,unknown>, owner?:string) {
  if (save) throw save;
  return reply({success:true});
 }
-import {PDFDocument,StandardFonts,rgb} from 'npm:pdf-lib@1.17.1';
-import QRCode from 'npm:qrcode@1.5.4';
+import {quote,certificate} from './documentos.js';
 Deno.serve(async req=>{
  if(req.method==='OPTIONS')return new Response(null,{headers});
  try{
@@ -44,6 +43,13 @@ Deno.serve(async req=>{
  if(!user)return reply({},401);
  if(body.acao==='verificar')return await paymentCheck(body,user.id);
  if(!uuid(body.projeto))return reply({},400);
+ const staff=user.app_metadata?.worges_role==='admin';
+ if(body.acao==='orcamento'){
+  if(!staff)return reply({},403);
+  const {data:p}=await db.from('projetos_painel').select('tipo_projeto,pacote').eq('id',body.projeto).single();
+  if(p?.tipo_projeto!=='livro')return reply({},400);
+  return new Response(await quote(body.dados),{headers:{...headers,'Content-Type':'application/pdf'}});
+ }
  const access=(consumir:boolean)=>fetch(host+'/rest/v1/rpc/certificado_editorial',{method:'POST',
  headers:{apikey:Deno.env.get('SUPABASE_ANON_KEY')!,Authorization:auth,'Content-Type':'application/json'},
  body:JSON.stringify({obra_id:body.projeto,consumir})});
@@ -69,15 +75,27 @@ Deno.serve(async req=>{
   return reply({url:url.href});
  }
  if(body.acao==='checkout')return reply({mensagem:'Seu PDF já está liberado. Atualize a página.'},409);
-const pdf=await PDFDocument.create();const page=pdf.addPage([842,595]);const font=await pdf.embedFont(StandardFonts.Helvetica);const title=await pdf.embedFont(StandardFonts.TimesRomanBold);
- const url='https://plataforma-worges.vercel.app/'+(c.kind==='coletanea'?'capitulos':'catalogo')+'?obra='+encodeURIComponent(c.catalogo);
- if(c.catalogo){const qr=await pdf.embedPng(await QRCode.toDataURL(url));page.drawImage(qr,{x:675,y:32,width:110,height:110});}
- page.drawRectangle({x:28,y:24,width:786,height:547,borderColor:rgb(.45,.15,.40),borderWidth:2});let y=515;
- function line(value,size=14,face=font){const safe=Array.from(String(value)).map(ch=>{try{face.encodeText(ch);return ch}catch{return '?'}}).join('');let row='';for(const word of safe.split(/\s+/)){if(row&&face.widthOfTextAtSize(row+' '+word,size)>715){page.drawText(row,{x:55,y,size,font:face});y-=size+6;row=''}row+=(row?' ':'')+word}page.drawText(row,{x:55,y,size,font:face});y-=size+13}
- line('WORGES EDITORAÇÃO',13);line('Certificado de publicação',34,title);line('A Worges Editoração certifica a publicação da obra');line(c.titulo,21,title);line('Autoria: '+c.autor);if(c.data)line('Publicação: '+c.data);if(c.isbn)line('ISBN: '+c.isbn);if(c.doi)line('DOI: '+c.doi);page.drawText('Identificador: '+c.codigo,{x:55,y:69,font,size:10});if(c.catalogo)page.drawText('Consulte a obra pelo QR Code.',{x:55,y:51,font,size:11});
-
- const bytes=await pdf.save();
+ if(body.acao!=='emitir')return reply({},400);
+ const {data:p,error}=await db.from('projetos_painel').select('tipo_projeto,pacote').eq('id',body.projeto).single();
+ if(error||!p)throw Error();
+ const storage=db.storage.from('documentos-editoriais');
+ const folder=body.projeto+'/ficha-certificado';
+ const list=await storage.list(folder,{limit:1,sortBy:{column:'created_at',order:'desc'}});
+ if(list.error)throw list.error;
+ let details:Record<string,string>={};
+ if(list.data.length){
+  const file=await storage.download(folder+'/'+list.data[0].name);
+  if(!file.data)throw Error();
+  details=JSON.parse(await file.data.text());
+ }
+ if(!details.edicao){
+  const format=p.tipo_projeto==='capitulo'||/bronze/i.test(p.pacote)?'Edição digital':/prata|ouro/i.test(p.pacote)?'Edição digital e física':'';
+  details.edicao=[format,p.tipo_projeto==='livro'&&c.data?String(c.data).slice(0,4):''].filter(Boolean).join(' · ');
+ }
+ const bytes=await certificate(c,details,p.tipo_projeto==='capitulo');
  if(!(await access(true)).ok)return reply({mensagem:'Confira o estado do certificado antes de tentar novamente.'},409);
  return new Response(bytes,{headers:{...headers,'Content-Type':'application/pdf'}});
- }catch{return reply({mensagem:'Serviço indisponível. Tente novamente.'},503)}
+  }catch(e){
+ if(e instanceof Error && (e.message==='layout'||e.message.includes('encode')))return reply({mensagem:'Confira os campos. O texto excede o espaço do modelo ou contém um caractere incompatível. Peça à equipe para revisar a ficha.'},422);
+ return reply({mensagem:'Serviço indisponível. Tente novamente.'},503)}
 });
