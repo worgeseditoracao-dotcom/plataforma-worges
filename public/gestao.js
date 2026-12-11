@@ -123,7 +123,40 @@ $('project').onsubmit=async e=>{
 async function allRows(path){
  const result=[];for(let offset=0;;offset+=500){const rows=await(await request(path+'&limit=500&offset='+offset)).json();result.push(...rows);if(rows.length<500)return result;}
 }
+async function formacao(list){
+ const box=element('section',''),temas={escrita:'Escrita científica',pesquisa:'Metodologia de pesquisa',publicacao:'Do artigo ao capítulo'};
+ box.append(element('h2','Minha formação'),element('h3','Cursos · temas de interesse'),element('p','Salve os temas que deseja estudar. As turmas estão em preparação. Marcar um tema não gera inscrição ou cobrança.'));
+ list.append(box);
+ const note=element('p','Carregando preferências…');note.setAttribute('role','status');box.append(note);
+ const links=element('div','');links.className='portal-nav';
+ for(const [href,label] of [['/cursos.html','Conhecer os cursos'],['/meus-eventos.html','Inscrições e certificados de eventos'],['/checkout-capitulo.html','Publicar capítulo'],['#certificados','Certificados de publicação']]){
+  const a=element('a',label);a.href=href;links.append(a)
+ }
+ box.append(element('h3','Atividades e certificados'),links);
+ try{
+  const saved=await(await request('/rest/v1/interesses_cursos?select=tema&titular=eq.'+accountId)).json();
+  note.textContent='';
+  for(const [tema,label] of Object.entries(temas)){
+   const line=element('p',''),button=element('button','');
+   let selected=saved.some(v=>v.tema===tema);
+   function paint(){button.textContent=selected?'✓ Salvo · remover':'Salvar interesse';button.setAttribute('aria-pressed',String(selected))}
+   paint();line.append(element('strong',label+' '),button);box.insertBefore(line,note);
+   if(tema===sessionStorage.getItem('tema-curso')){line.style.borderLeft='4px solid #ae2566';line.style.paddingLeft='12px';sessionStorage.removeItem('tema-curso')}
+   button.onclick=async()=>{
+    button.disabled=true;
+    try{
+     if(selected)await request('/rest/v1/interesses_cursos?tema=eq.'+tema+'&titular=eq.'+accountId,'DELETE');
+     else await request('/rest/v1/interesses_cursos','POST',{tema});
+     selected=!selected;paint();note.textContent=selected?'Interesse salvo.':'Interesse removido.';
+    }catch{note.textContent='Não foi possível salvar. Atualize a página e tente novamente.'}finally{button.disabled=false}
+   };
+  }
+ }catch{note.textContent='Não foi possível carregar os interesses. Atualize a página.'}
+}
+
+let accountId='';
 function agreedDates(p){
+ if(p.tipo_projeto!=='capitulo'&&!p.original_final_em&&p.cronograma?.provisorio===true)p.cronograma=null;
  const note=p.andamento?.split('Agenda combinada: ')[1];
  if(!note||p.cronograma?.pausado||p.revisao_devolvida_em)return p;
  const dates={};
@@ -275,6 +308,33 @@ function editorDocumento(p,orc){
  };
  return box;
 }
+function avisosDaObra(p){
+ const box=element('details','');box.className='doc-editor';
+ box.append(element('summary','Prévia dos e-mails da obra'),element('p','Modelos para conferência. Envio automático ainda não ativado.'));
+ const book=p.tipo_projeto!=='capitulo',review=/ouro|revisão ortográfica/i.test(p.pacote)||p.revisao_adicional;
+ const pack=p.pacote;
+ const start=book?'Envie os materiais pelo painel ou peça explicitamente que o atendimento salve o arquivo do WhatsApp. Confira os anexos e autorize a versão final. Após autorizar, você não poderá anexar outros arquivos. O cronograma começa com o pagamento e o original autorizado.':'Acompanhe a edição da coletânea na área do autor.';
+ const textos={
+  pagamento:['Pagamento confirmado','Confirmamos o pagamento'+(p.pago_centavos>0?' de '+money(p.pago_centavos):'')+'. '+(book&&p.original_final_em?'Seu original já foi recebido. Consulte o cronograma no painel.':start)],
+  triagem:['Original recebido','O original está em conferência. '+(book?'Preencha o questionário editorial em até dois dias após o envio.':'Confira os dados de autoria.')],
+  ...(book?{capa:['Produção de capa','A equipe iniciou a preparação da capa.'],capa_enviada_em:['Capa enviada','Confira a proposta e informe sua escolha.']}:{}),
+  ...(review?{correcao:['Correção do texto','Iniciamos a correção prevista na contratação.'],revisao:['Revisão em andamento','Seu texto está em revisão.'],revisao_enviada_em:['Revisão enviada','Confira o texto revisado. O prazo fica pausado até a sua resposta.'],revisao_devolvida_em:['Retorno da revisão','Recebemos sua resposta. O cronograma retoma os dias úteis restantes.']}:{}),
+  diagramacao:['Diagramação','A equipe iniciou a diagramação do seu texto.'],
+  prova_enviada_em:['Prova enviada','Confira a diagramação, os créditos e os dados da obra.'],
+  aguardando_autor:['Aguardando sua análise','A equipe aguarda seu retorno sobre os materiais enviados.'],
+  ajustes_finais:['Ajustes finais','A equipe está fazendo os ajustes finais.'],
+  pausada:['Produção pausada','Confira a pendência registrada no painel.'],
+  finalizada:['Produção concluída','A produção editorial foi concluída. Acompanhe a publicação no painel.'],
+  arquivos_finais_enviados_em:['Arquivos finais enviados','Confira os arquivos finais da sua contratação.'],
+  publicada:['Publicação concluída','Seu certificado está disponível no painel. A primeira emissão é gratuita. Guarde o PDF. Cada reemissão custa R$ 39,90.']
+ };
+ const select=element('select',''),preview=element('p','');select.setAttribute('aria-label','Mensagem por etapa');
+ for(const [key,[title]] of Object.entries(textos))select.add(new Option(title,key));
+ if(textos[p.etapa_editorial])select.value=p.etapa_editorial;
+ preview.style.whiteSpace='pre-line';
+ select.onchange=()=>{const [subject,body]=textos[select.value];preview.textContent=['Worges Editoração · '+subject,'Olá, '+p.autor+'!',p.obra+' · '+pack,body,'https://plataforma-worges.vercel.app/gestao.html#livros','Equipe Worges Editoração'].join('\n\n')};
+ select.onchange();box.append(select,preview);return box;
+}
 function commercial(p){
  const el=element('div','');el.className='commercial';
  el.append(element('strong',p.pacote+' · '+(situacaoLabel[p.situacao_comercial]||'A conferir')),
@@ -282,7 +342,7 @@ function commercial(p){
  if(p.valor_orcado_centavos!=null&&p.pago_centavos>0&&p.valor_orcado_centavos!==p.pago_centavos)el.append(element('p','Diferença a conferir entre proposta e pagamento: '+money(p.valor_orcado_centavos-p.pago_centavos)));
  if(admin){
   if(p.tipo_projeto==='livro')el.append(editorDocumento(p,true));
-  el.append(editorDocumento(p,false));
+  el.append(editorDocumento(p,false),avisosDaObra(p));
  }
  el.append(documents(p,'orcamento'),documents(p,'nota'));return el;
 }
@@ -334,6 +394,7 @@ function calendario(rows){
  for(const p of rows){const c=p.cronograma;
  if(p.finalizacao_prevista_em)eventos.push({data:p.finalizacao_prevista_em,obra:p.obra,nome:'Finalização prevista'});
  if(!c){
+  if(p.tipo_projeto!=='capitulo'&&!p.original_final_em&&p.situacao_comercial==='pago'&&!isPublished(p))section.append(element('p',p.obra+' · Aguardando o original final. O pagamento reserva o pacote. O cronograma começa após o envio do livro em Word ou PDF.'));
   if(p.tipo_projeto==='capitulo'&&!p.prazo)section.append(element('p',p.obra+' · Data da coletânea a definir.'));
   if(p.prazo)eventos.push({data:p.prazo,obra:p.obra,nome:'Publicação prevista'});
   continue;
@@ -341,7 +402,7 @@ function calendario(rows){
  if(c.pausado)section.append(element('p',p.obra+' · Aguardando análise do autor. Prazo pausado. Saldo para a diagramação: '+c.saldo_diagramacao+' dia(s) útil(eis).'));
  for(const [campo,nome] of [['capa',c.segunda_capa?'Primeira proposta de capa':'Duas propostas de capa'],['segunda_capa','Segunda proposta de capa'],['revisao','Entrega do texto revisado'],['diagramacao','Entrega do livro diagramado'],['publicacao','Publicação prevista']])if(c[campo])eventos.push({data:c[campo],obra:p.obra,nome,provisorio:c.provisorio});
  }
- if(!eventos.length){if(section.children.length===1)section.append(element('p','As previsões aparecem após o registro do pagamento.'))}
+ if(!eventos.length){if(section.children.length===1)section.append(element('p','O cronograma de produção começa com o pagamento confirmado e o recebimento do original final.'))}
  else{
  const counts=new Map();
  for(const event of eventos)counts.set(event.data,(counts.get(event.data)||0)+1);
@@ -531,7 +592,7 @@ function teamSchedule(rows,directory=false){
     [c.publicacao||(!c.pausado&&p.prazo),'Publicação',null]
    ];
    if(c.pausado)pending.push([p,'Análise do autor','Pausado · '+(c.saldo_diagramacao??0)+' dias úteis restantes para diagramar','wait']);
-   else if(!milestones.some(([date])=>date))pending.push([p,p.tipo_projeto==='capitulo'?'Data da coletânea a definir':'Sem previsão',situacaoLabel[p.situacao_comercial]||'A conferir','neutral']);
+   else if(!milestones.some(([date])=>date))pending.push([p,p.tipo_projeto==='capitulo'?'Data da coletânea a definir':!p.original_final_em&&p.situacao_comercial==='pago'?'Aguardando original final':'Sem previsão',situacaoLabel[p.situacao_comercial]||'A conferir','neutral']);
    for(const [date,label,sent] of milestones){
     if(!date)continue;
     const [state,tone]=sent?['Enviado em '+dateLabel(sent),'done']:isPublished(p)?['Obra publicada','done']:c.pausado?['Pausado','wait']:c.provisorio?['Aguardando original','wait']:date<today?['Conferir entrega','late']:date===today?['Hoje','today']:c.combinado?['Combinado','done']:['Previsto','neutral'];
@@ -732,14 +793,15 @@ const isPublished = p => p.etapa_editorial==='publicada'||(!p.etapa_editorial &&
 function render(){
  const list=$('list');list.replaceChildren();
  if(!admin){
-  const view=['livros','certificados','pacotes','cronograma','notas'].includes(location.hash.slice(1))?location.hash.slice(1):'livros';
+  const view=['formacao','livros','certificados','pacotes','cronograma','notas'].includes(location.hash.slice(1))?location.hash.slice(1):'livros';
   dashboard(list,view);
   const style=document.createElement('style');style.textContent='.portal-nav,.portal-ofertas{display:flex;gap:12px;flex-wrap:wrap;margin:22px 0}.portal-nav a,.portal-ofertas a{padding:14px 18px;border-radius:12px;text-decoration:none;font-weight:700}.portal-nav a{background:white;color:#4a205c;border:1px solid #d5bddb}.portal-nav a[aria-current=page]{background:#52245e;color:white}.portal-ofertas a{flex:1 1 150px;display:grid;gap:10px;color:white!important;background:linear-gradient(125deg,#80432a,#64324d);box-shadow:0 9px 22px #36133420}.portal-ofertas a:nth-child(2){background:linear-gradient(125deg,#374a74,#21637b)}.portal-ofertas a:nth-child(3){background:linear-gradient(125deg,#75450a,#805325)}.portal-ofertas strong{font:600 26px Georgia}.portal-ofertas span{font-size:14px}';list.append(style);
   const nav=document.createElement('nav');nav.className='portal-nav';nav.setAttribute('aria-label','Área do autor');
-  for(const [key,label] of [['livros','Minhas obras'],['pacotes','Meus pacotes'],['notas','Notas fiscais'],['certificados','Meus certificados'],['cronograma','Meu cronograma']]){
+  for(const [key,label] of [['livros','Minhas obras'],['pacotes','Meus pacotes'],['notas','Notas fiscais'],['certificados','Meus certificados'],['cronograma','Meu cronograma'],['formacao','Minha formação']]){
    const a=element('a',label);a.href='#'+key;if(key===view)a.setAttribute('aria-current','page');nav.append(a);
   }
   list.append(nav);$('search').parentElement.hidden=view!=='livros'||!projects.length;
+  if(view==='formacao'){formacao(list);return}
   if(view==='notas'){
    list.append(element('h2','Minhas notas fiscais'));
    if(!projects.length)list.append(element('p','As notas ficarão disponíveis quando a equipe anexar os documentos.'));
@@ -868,21 +930,84 @@ async function details(p,content){
  if (admin) content.append(element('h3','Histórico de etapas'),timeline);
  if (historyResult.status === 'rejected') content.append(element('p','Histórico indisponível no momento.'));
  if (!admin) content.append(element('p','Envie o original final em Word ou PDF em até um ano após a contratação. Você também pode anexar a capa. Depois de enviar o original final, entregue o questionário editorial em até dois dias.'));
- if((p.checkout_id||p.pago_centavos>0)&&!admin){
- const pack=p.pacote.split(' ')[0];
+ if((p.situacao_comercial==='pago'||p.checkout_id||p.pago_centavos>0)&&!admin){
+ const pack=p.pacote.match(/Bronze|Prata|Ouro/i)?.[0]?.toLowerCase().replace(/^./,c=>c.toUpperCase());
  if(['Bronze','Prata','Ouro'].includes(pack)){const ficha=element('a','Preencher ficha editorial desta obra');ficha.href='/ficha.html?pacote='+encodeURIComponent(pack)+'&projeto='+encodeURIComponent(p.id);content.append(ficha)}
  }
- const final=document.createElement('input');final.type='checkbox';const finalLabel=element('label','Este envio contém o original final em Word ou PDF');finalLabel.prepend(final);if(!p.original_final_em)content.append(finalLabel);
- const upload=element('label',admin?'Anexar arquivo ao projeto':'Anexar original, capa ou questionário preenchido');const input=document.createElement('input');input.type='file';input.multiple=true;upload.append(input);content.append(upload);
- input.onchange=async()=>{input.disabled=true;try{let original;if(final.checked&&![...input.files].some(f=>/\.(docx?|pdf)$/i.test(f.name)))throw Error('Selecione um original em Word ou PDF.');for(const file of input.files){const clean=file.name.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9._-]/g,'_');const path=p.id+'/'+crypto.randomUUID()+'_'+clean;if(final.checked&&/\.(docx?|pdf)$/i.test(clean))original=path;await request('/storage/v1/object/originais-worges/'+path,'POST',file,true,{'Content-Type':file.type||'application/octet-stream'});}if(original){await request('/rest/v1/rpc/confirmar_original_final','POST',{projeto:p.id,arquivo:original});await loadProjects()}tell(original?'Original recebido. Cronograma atualizado.':'Arquivos enviados.')}catch(err){onError(err)}finally{input.disabled=false;details(p,content).catch(onError)}};
+ const book=p.tipo_projeto!=='capitulo';
+ let authorization=null,checked=true;
+ if(book){
+  try{[authorization]=await allRows('/rest/v1/autorizacoes_original?select=arquivo,autorizado_em,canal&projeto_id=eq.'+p.id)}
+  catch{checked=false;content.append(element('p','Não foi possível conferir a versão autorizada. Reabra a obra.'))}
+ }
+ if(authorization){
+  content.append(element('h3','Versão autorizada · '+new Date(authorization.autorizado_em).toLocaleDateString('pt-BR')),
+   element('p',authorization.arquivo.slice(37)+' · '+(authorization.canal==='site'?'Site':'WhatsApp')),
+   element('p','Envio de novos arquivos pelo autor encerrado. Você ainda pode preencher o questionário e registrar observações.'));
+ }else if(book){
+  content.append(element('h3','Entrega do livro'),element('p','Anexe todos os materiais antes de autorizar. No WhatsApp, peça expressamente que o arquivo seja salvo na obra. Só considere o envio concluído quando ele aparecer nesta lista.'));
+ }
+ if(checked&&(!authorization||admin)){
+  const upload=element('label',admin?'Anexar material da editora':'Anexar original, capa ou questionário preenchido');
+  const input=document.createElement('input');input.type='file';input.multiple=true;
+  upload.append(input);content.append(upload);
+  if(admin&&book&&!authorization){
+   const fromChat=element('input');fromChat.type='checkbox';
+   const origin=element('label','Anexar em nome do autor a pedido dele no WhatsApp');origin.prepend(fromChat);content.append(origin);
+   fromChat.onchange=()=>input.dataset.chat=fromChat.checked?'sim':'';
+  }
+  input.onchange=async()=>{
+   input.disabled=true;
+   try{
+    if(input.dataset.chat==='sim'&&!confirm('O autor pediu explicitamente para salvar estes arquivos nesta obra?'))return;
+    for(const file of input.files){
+     const clean=file.name.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9._-]/g,'_');
+     const path=p.id+'/'+crypto.randomUUID()+'_'+(input.dataset.chat==='sim'?'WhatsApp_':'')+clean;
+     await request('/storage/v1/object/originais-worges/'+path,'POST',file,true,{'Content-Type':file.type||'application/octet-stream'});
+    }
+    tell(book&&!authorization&&!p.original_final_em?'Arquivos salvos. Confira o livro e autorize a versão final separadamente.':'Arquivos enviados.');
+   }catch(err){onError(err)}finally{input.disabled=false;details(p,content).catch(onError)}
+  };
+ }
+ if(book&&checked&&!authorization&&!p.original_final_em&&!isPublished(p)&&p.etapa_editorial!=='finalizada'){
+  const choices=files.filter(f=>/^[a-f0-9-]{36}_[a-z0-9._-]+\.(docx?|pdf)$/i.test(f.name));
+  const select=element('select','');
+  select.add(new Option('Escolha o arquivo final em Word ou PDF',''));
+  for(const f of choices)select.add(new Option(f.name.slice(37)+' · '+new Date(f.created_at).toLocaleString('pt-BR'),f.name));
+  const label=element('label','Original para produção');label.append(select);
+  const confirmButton=element('button',admin?'Registrar autorização do autor via WhatsApp':'Autorizar versão final');
+  confirmButton.type='button';confirmButton.disabled=true;
+  select.onchange=()=>confirmButton.disabled=!select.value;
+  content.append(label,element('p','Depois da autorização, o autor não poderá substituir a obra nem anexar outros arquivos. O questionário em texto continua disponível. O cronograma começa com a versão final autorizada e o pagamento confirmado.'),confirmButton);
+  confirmButton.onclick=async()=>{
+   if(!select.value||!confirm((admin?'O autor autorizou expressamente pelo WhatsApp a produção deste arquivo?':'Você autoriza a produção deste arquivo?')+'\n\n'+select.selectedOptions[0].text+'\n\nEsta ação bloqueia novos anexos do autor nesta obra.'))return;
+   confirmButton.disabled=true;
+   try{
+    await request('/rest/v1/rpc/autorizar_versao','POST',{projeto:p.id,arquivo_final:select.value,confirmacao:true});
+    await loadProjects();
+    const current=projects.find(x=>x.id===p.id);
+    if(admin&&current)await details(current,content);
+    tell('Versão autorizada. Novos anexos do autor estão bloqueados.');
+   }catch{tell('Confira a autorização na obra antes de tentar novamente.');await details(p,content)}
+  };
+ }
  content.append(element('h3','Orientações e informações da obra'));
  if (notesResult.status === 'rejected') content.append(element('p','Orientações indisponíveis no momento.'));
- for(const n of notes)content.append(element('p',new Date(n.criado_em).toLocaleString('pt-BR')+' · '+n.texto));
- const form=document.createElement('form'),label=element('label',admin?'Registrar orientação visível ao autor':'Adicionar orientação ou completar o questionário editorial'),area=document.createElement('textarea');area.required=true;area.maxLength=16000;label.append(area);const save=element('button','Registrar orientação');form.append(label,save);content.append(form);
- form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{await request('/rest/v1/relato_projeto','POST',{projeto_id:p.id,texto:area.value.trim()});await details(p,content);tell('Orientação registrada.')}catch(err){onError(err);save.disabled=false}};
+ for(const n of notes){
+  const line=element('p',new Date(n.criado_em).toLocaleString('pt-BR')+' · '+n.texto);line.style.whiteSpace='pre-line';content.append(line);
+ }
+ const form=document.createElement('form'),label=element('label',admin?'Registrar orientação visível ao autor':'Adicionar orientação ou completar o questionário editorial'),area=document.createElement('textarea');area.required=true;area.maxLength=15900;label.append(area);const save=element('button','Registrar orientação');form.append(label,save);content.append(form);
+ const assunto=element('select','');assunto.setAttribute('aria-label','Tipo de anotação');
+ for(const texto of ['Observação','Questionário editorial','Envio posterior do original',...(admin?['Atendimento pelo WhatsApp']:[])])assunto.add(new Option(texto,texto));
+ form.prepend(assunto);
+ form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{await request('/rest/v1/relato_projeto','POST',{projeto_id:p.id,texto:assunto.value+' · '+area.value.trim()});await details(p,content);tell('Orientação registrada.')}catch(err){onError(err);save.disabled=false}};
 }
 async function openDesk(){
  const user=await(await request('/auth/v1/user')).json();
+ accountId=user.id;
+ if(!admin&&sessionStorage.getItem('abrir-formacao')){
+  sessionStorage.removeItem('abrir-formacao');history.replaceState(null,'','/gestao.html#formacao');
+ }
  const modalidadeEvento = sessionStorage.getItem('worges-evento-login');
  if (!admin && ['individual','dupla','capitulo'].includes(modalidadeEvento)) {
   sessionStorage.removeItem('worges-evento-login');
@@ -943,6 +1068,8 @@ function offerRecovery(){
  };
 }
 async function startDesk(){
+ const tema=new URLSearchParams(location.search).get('formacao');
+ if(!admin&&tema){sessionStorage.setItem('abrir-formacao','1');sessionStorage.setItem('tema-curso',tema)}
  const modalidadeEvento=new URLSearchParams(location.search).get('evento_modalidade');
  if(!admin&&['individual','dupla','capitulo'].includes(modalidadeEvento)) sessionStorage.setItem('worges-evento-login',modalidadeEvento);
  offerRecovery();

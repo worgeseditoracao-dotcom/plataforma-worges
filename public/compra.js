@@ -46,6 +46,7 @@ if(Object.hasOwn(rates,pack)){
  [['0','Não quero arquivos para Amazon',0],['ebook','Somente e-book Kindle',9990],['fisico','Somente arquivo para livro físico',9990],['ambos','E-book + arquivo físico (economia de R$ 39,90)',15990]];
  for(const [id,nome,valor] of formatos)el('kdp').add(new Option(nome+(valor?' · '+dinheiro(valor):''),id));
  el('faixa').value=saved.faixa==='300'?'300':'150';el('kdp').value=formatos.some(f=>f[0]===saved.kdp)?saved.kdp:'0';
+ let validoAgora=false;
  function atualizar(){
   const paginas=el('faixa').value==='300'?2990:0;
   const formato=formatos.find(f=>f[0]===el('kdp').value);
@@ -69,7 +70,7 @@ if(Object.hasOwn(rates,pack)){
     ids.add(n);const extra=(a-10)*990;linhas.push('Capítulo '+n+' · '+(a-10)+' autor(es) excedente(s): '+dinheiro(extra));total+=extra;
    }
   }
-  el('comprar').disabled=!valido||Boolean(sessionStorage.getItem('worges-login'));
+  validoAgora=valido;if(el('conversar'))el('conversar').disabled=!valido;
   if(!valido){el('memoria').textContent='Confira as quantidades. Informe capítulos distintos dentro da quantidade selecionada e pelo menos 11 autores em cada capítulo com excedente.';return}
   for(const [id,nome,valor] of extras){if(!valor)continue;selecao[id]=el(id).checked;if(selecao[id]&&valor){linhas.push(nome+': '+dinheiro(valor));total+=valor}}
   if(formato[2])linhas.push(formato[1]+': '+dinheiro(formato[2]));
@@ -77,6 +78,19 @@ if(Object.hasOwn(rates,pack)){
   sessionStorage.setItem(key,JSON.stringify(selecao));
  }
  atualizar();el('faixa').onchange=el('adicionais').onchange=atualizar;
- if(sessionStorage.getItem('worges-login')){el('comprar').disabled=true;el('comprar').textContent='Pagamento em ativação';el('compraStatus').textContent='A contratação online estará disponível após a liberação do termo e do pagamento.'}
- else el('comprar').onclick=()=>location.assign('/gestao.html?area=cliente&comprar='+encodeURIComponent(pack));
+ const lead=document.createElement('section');lead.className='entregas';
+ lead.innerHTML='<h2>Fechar pelo WhatsApp</h2><p>Leve a simulação para a equipe da Worges. Confirme o orçamento e solicite o link da InfinitePay na conversa. O envio da mensagem não gera cobrança.</p><label>Quando pretende enviar o livro?<select id="quando"><option>Vou enviar depois</option><option>Já tenho o original final</option></select></label><label>Previsão de envio (opcional)<input type="date" id="previsao"></label><p>Envie os arquivos pelo site ou peça expressamente que o atendimento salve cada arquivo do WhatsApp. Confira os anexos no painel antes de autorizar a versão final. Depois disso, novos anexos do autor ficam bloqueados. O pagamento reserva o pacote. O cronograma de produção começa com o original final em Word ou PDF e o pagamento confirmado. Informe à equipe o mesmo e-mail da sua conta. Nunca envie senhas ou códigos pelo WhatsApp.</p><button type="button" id="conversar" style="background:#10604f;color:white">Continuar pelo WhatsApp ↗</button>';
+ el('comprar').before(lead);
+ el('quando').onchange=()=>el('previsao').parentElement.hidden=el('quando').selectedIndex===1;
+ el('conversar').onclick=()=>{
+  if(!validoAgora){el('memoria').scrollIntoView();return}
+  const quando=el('quando').value+(el('quando').selectedIndex===0&&el('previsao').value?' · previsão '+el('previsao').value.split('-').reverse().join('/'):'');
+  const texto=['Olá, Worges! Quero contratar o pacote '+pack+'.',quando,el('faixa').selectedOptions[0].textContent,el('memoria').textContent,'Podem conferir esta simulação e me passar as condições de pagamento?'].join('\n');
+  location.assign('https://wa.me/5593981318012?text='+encodeURIComponent(texto));
+ };
+ if(sessionStorage.getItem('worges-login')){
+  el('comprar').textContent='Acessar minhas obras';el('comprar').onclick=()=>location.assign('/gestao.html#livros');
+ }else{
+  el('comprar').textContent='Entrar ou criar conta';el('comprar').onclick=()=>location.assign('/gestao.html?area=cliente&comprar='+encodeURIComponent(pack));
+ }
 }else{el('comprar').disabled=true;el('title').textContent='Selecione um pacote na página de publicação.'}
