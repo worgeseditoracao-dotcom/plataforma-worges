@@ -124,29 +124,140 @@ async function allRows(path){
  const result=[];for(let offset=0;;offset+=500){const rows=await(await request(path+'&limit=500&offset='+offset)).json();result.push(...rows);if(rows.length<500)return result;}
 }
 async function loadProjects(){projects=await allRows('/rest/v1/projetos_painel?select=*&order=data_projeto.desc,id');if(admin)updateMonthOptions();render();}
+async function certificateAPI(body){
+ const r=await fetch(host+'/functions/v1/certificado-obra',{method:'POST',headers:{Authorization:'Bearer '+session.access_token,apikey:key,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.mensagem||e.error||'Falha na emissão. Tente novamente.')}
+ return r;
+}
 function botaoCertificado(p){
- const b=element('button','Gerar certificado em PDF');let chave=crypto.randomUUID();
- b.onclick=async()=>{b.disabled=true;try{
- const r=await fetch(host+'/functions/v1/certificado-obra',{method:'POST',headers:{Authorization:'Bearer '+session.access_token,apikey:key,'Content-Type':'application/json'},body:JSON.stringify({projeto:p.id,chave})});
- if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.mensagem||'Falha na emissão. Tente novamente.')}
- const url=URL.createObjectURL(await r.blob());const a=element('a','');a.href=url;a.download='Certificado Worges - '+p.obra+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);tell('Certificado gerado.');chave=crypto.randomUUID();
- }catch(e){onError(e)}finally{b.disabled=false}};return b;
+ const b=element('button','Consultar certificado');
+ async function refresh(){
+  b.disabled=true;
+  try{
+   const {estado}=await (await certificateAPI({projeto:p.id,acao:'estado'})).json();
+   b.textContent=admin?'Baixar PDF da equipe':estado==='pagar'?'Reemitir por R$ 39,90 · InfinitePay':estado==='pago'?'Baixar reemissão paga':'Baixar certificado gratuito';
+   b.onclick=async()=>{
+    b.disabled=true;
+    try{
+     if(estado==='pagar'){
+      const {url}=await(await certificateAPI({projeto:p.id,acao:'checkout'})).json();
+      location.assign(url);return;
+     }
+     const pdf=await certificateAPI({projeto:p.id,acao:'emitir'});
+     saveFile(await pdf.blob(),'Certificado Worges - '+p.obra+'.pdf');
+     tell('Certificado gerado. Guarde o PDF.');
+     await refresh();
+    }catch(e){onError(e)}finally{b.disabled=false}
+   };
+  }catch(e){b.textContent='Consultar certificado novamente';b.onclick=refresh;onError(e)}
+  finally{b.disabled=false}
+ }
+ refresh();return b;
+}
+function saveFile(blob,name){
+ const url=URL.createObjectURL(blob),a=element('a','');
+ a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+function documents(p,kind){
+ const box=element('div',''),items=element('div','Carregando…');
+ const prefix=p.id+'/'+kind;
+ box.append(element('h3',kind==='nota'?'Notas fiscais':'Orçamentos'),items);
+ async function load(){
+  const files=await(await request('/storage/v1/object/list/documentos-editoriais','POST',{prefix,limit:100,sortBy:{column:'created_at',order:'desc'}})).json();
+  items.textContent=files.length?'':'Nenhum documento anexado.';
+  for(const file of files){
+   const name=file.name.slice(37),b=element('button','Baixar '+name);b.type='button';
+   b.onclick=async()=>{try{saveFile(await(await request('/storage/v1/object/authenticated/documentos-editoriais/'+prefix+'/'+encodeURIComponent(file.name))).blob(),name)}catch(e){onError(e)}};
+   items.append(b);
+  }
+ }
+ load().catch(()=>items.textContent='Não foi possível consultar os documentos.');
+ if(admin){
+  const label=element('label',kind==='nota'?'Anexar nota fiscal (PDF ou XML)':'Anexar orçamento (PDF)');
+  const input=element('input','');input.type='file';input.accept=kind==='nota'?'.xml,.pdf':'.pdf';input.multiple=true;
+  input.onchange=async()=>{
+   input.disabled=true;
+   try{
+    for(const file of input.files){
+     if(!(kind==='nota'?/\.(xml|pdf)$/i:/\.pdf$/i).test(file.name))throw Error('Confira o formato do documento.');
+     const name=crypto.randomUUID()+'_'+file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
+     await request('/storage/v1/object/documentos-editoriais/'+prefix+'/'+name,'POST',file,true,{'Content-Type':file.type||'application/octet-stream'});
+    }
+    await load();tell('Documentos anexados.');
+   }catch(e){onError(e)}finally{input.disabled=false;input.value=''}
+  };
+  label.append(input);box.append(label);
+ }
+ return box;
+}
+function commercial(p){
+ const el=element('div','');el.className='commercial';
+ el.append(element('strong',p.pacote+' · '+(situacaoLabel[p.situacao_comercial]||'A conferir')),
+ element('p','Orçamento: '+(p.valor_orcado_centavos==null?'a conferir':money(p.valor_orcado_centavos))+' · Recebido: '+(p.pago_centavos>0?money(p.pago_centavos):'sem valor registrado')));
+ if(p.valor_orcado_centavos!=null&&p.pago_centavos>0&&p.valor_orcado_centavos!==p.pago_centavos)el.append(element('p','Diferença a conferir entre proposta e pagamento: '+money(p.valor_orcado_centavos-p.pago_centavos)));
+ el.append(documents(p,'orcamento'),documents(p,'nota'));return el;
+}
+let active='todos',grid=false;
+function group(p){
+ if(isPublished(p))return 'publicada';
+ if(p.etapa_editorial)return p.etapa_editorial;
+ if(p.situacao_comercial==='proposta')return 'pagamento';
+ return p.situacao_comercial==='pago'&&!p.original_final_em?'aguardando_original':'triagem';
+}
+const labels={todos:'Total de obras',triagem:'Em avaliação',pagamento:'Pagamento pendente',aguardando_original:'Aguardando original',correcao:'Em correção',revisao:'Em revisão',capa:'Produção de capa',diagramacao:'Em diagramação',aguardando_autor:'Em prova com o autor',ajustes_finais:'Ajustes finais',pausada:'Pausadas',finalizada:'Finalizadas',publicada:'Publicadas'};
+function dashboard(list,view){
+ const area=element('div','');area.className='metrics';
+ const paths=['M5 3h10l4 4v14H5z M9 11h6m-6 5h6','M12 7v5l4 2M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0','M2 5h20v14H2z M2 10h20 M6 15h4','M3 6h7l2 2h9v12H3z','M4 16 17 3l4 4-13 13-5 1z M14 6l4 4','M9 12l2 2 4-5M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0'];
+ for(const [i,[key,label]] of Object.entries(labels).entries()){
+  const b=element('button','');b.setAttribute('aria-pressed',String(view==='livros'&&active===key));
+  b.style.setProperty('--accent',['#304c78','#2267bc','#926011','#126786','#9e2962','#663bb4','#0d7360'][i%7]);
+  b.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+paths[key==='publicada'?5:i%5]+'"/></svg>';
+  b.append(element('strong',String(key==='todos'?projects.length:projects.filter(p=>group(p)===key).length)),element('span',label));
+  b.onclick=()=>{active=key;$('search').value='';if(location.hash!=='#livros')location.hash='livros';else render()};
+  area.append(b);
+ }
+ list.append(area);
+}
+function workPanel(p){
+ const card=element('article','');card.id='obra-'+p.id;
+ card.append(element('strong',projectType(p)+' · '+labels[group(p)]),element('h2',p.obra),element('p',p.autor+' · '+p.pacote));
+ const tabs=element('div','');let body=element('div','');tabs.className='work-tabs';
+ const views={
+  'Andamento':()=>{
+   body.append(element('p',p.andamento),element('p','Registro em '+dateLabel(p.data_projeto)),calendario([p]));
+   for(const [key,label] of sends)if(p[key])body.append(element('p',label+' · '+dateLabel(p[key])));
+  },
+  'Arquivos e histórico':()=>{body.textContent='Carregando…';details(p,body).catch(()=>body.textContent='Não foi possível abrir os arquivos.')},
+  'Financeiro':()=>body.append(commercial(p)),
+  'Certificado':()=>{body.append(element('p',isPublished(p)?'A primeira emissão é gratuita. Cada reemissão custa R$ 39,90. Guarde o PDF.':'Disponível após a publicação da obra.'));if(isPublished(p))body.append(botaoCertificado(p))}
+ };
+ for(const [name,show] of Object.entries(views)){
+  const b=element('button',name);
+  b.onclick=()=>{for(const btn of tabs.children)btn.setAttribute('aria-pressed',String(btn===b));body=element('div','');card.lastChild.replaceWith(body);show()};
+  tabs.append(b);
+ }
+ card.append(tabs,body);tabs.firstChild.click();return card;
 }
 window.addEventListener('hashchange',()=>{if(session&&!admin)render()});
 function calendario(rows){
  const section=element('section','');section.append(element('h2',admin?'Cronograma editorial da equipe':'Meu cronograma editorial'));
  const eventos=[];
  for(const p of rows){const c=p.cronograma;
- if(admin && p.finalizacao_prevista_em)eventos.push({data:p.finalizacao_prevista_em,obra:p.obra,nome:'Finalização prevista'});
+ if(p.finalizacao_prevista_em)eventos.push({data:p.finalizacao_prevista_em,obra:p.obra,nome:'Finalização prevista'});
  if(!c){
+  if(p.tipo_projeto==='capitulo'&&!p.prazo)section.append(element('p',p.obra+' · Data da coletânea a definir.'));
   if(p.prazo)eventos.push({data:p.prazo,obra:p.obra,nome:'Publicação prevista'});
   continue;
  }
  if(c.pausado)section.append(element('p',p.obra+' · Aguardando análise do autor. Prazo pausado. Saldo para a diagramação: '+c.saldo_diagramacao+' dia(s) útil(eis).'));
  for(const [campo,nome] of [['capa','Duas propostas de capa'],['revisao','Entrega do texto revisado'],['diagramacao','Entrega do livro diagramado'],['publicacao','Publicação prevista']])if(c[campo])eventos.push({data:c[campo],obra:p.obra,nome,provisorio:c.provisorio});
  }
- if(!eventos.length)section.append(element('p','As previsões aparecem após o registro do pagamento.'));
- else{const ol=element('ol','');for(const e of eventos.sort((a,b)=>a.data.localeCompare(b.data))){const li=element('li','');li.append(element('strong',e.data.split('-').reverse().join('/')+' · '+e.nome),element('p',e.obra+(e.provisorio?' · Previsão inicial, aguardando original final.':'')));ol.append(li)}section.append(ol)}
+ if(!eventos.length){if(section.children.length===1)section.append(element('p','As previsões aparecem após o registro do pagamento.'))}
+ else{
+ const counts=new Map();
+ for(const event of eventos)counts.set(event.data,(counts.get(event.data)||0)+1);
+ if(admin)for(const [date,count] of [...counts].sort())if(count>1)section.append(element('strong',dateLabel(date)+' · '+count+' entregas no mesmo dia. '));
+ const ol=element('ol','');for(const e of eventos.sort((a,b)=>a.data.localeCompare(b.data))){const li=element('li','');li.append(element('strong',e.data.split('-').reverse().join('/')+' · '+e.nome),element('p',e.obra+(e.provisorio?' · Previsão inicial, aguardando original final.':'')));ol.append(li)}section.append(ol)}
  return section;
 }
 let adminView = 'projetos';
@@ -224,7 +335,7 @@ function showProjectDetails(project) {
  dates.className = 'project-dates';
  const items = [
   ['Etapa editorial',stages[project.etapa_editorial] || 'A definir'],
-  ['Finalização prevista',dateLabel(project.finalizacao_prevista_em)],
+  ['Finalização prevista',dateLabel(project.finalizacao_prevista_em||project.cronograma?.publicacao||project.prazo)],
   ...sends.map(([name,label])=>[label,dateLabel(project[name])])
  ];
  for (const [name,value] of items) {
@@ -233,7 +344,13 @@ function showProjectDetails(project) {
   dates.append(item);
  }
  root.replaceChildren(dates,element('p',project.andamento));
- if (contact) root.append(element('p',contact));
+ if (contact) {
+  const links=element('p','');
+  if(project.email){const a=element('a',project.email);a.href='mailto:'+project.email;links.append(a)}
+  if(project.whatsapp)links.append(' · ',whatsapp(project.whatsapp));
+  root.append(links);
+ }
+ root.append(commercial(project),calendario([project]));
  if (project.referencia_origem) root.append(element('p','Origem: ' + project.referencia_origem));
  if (isPublished(project)) root.append(botaoCertificado(project));
  root.append(content);
@@ -243,6 +360,10 @@ function showProjectDetails(project) {
  });
 }
 
+function whatsapp(phone){
+ const a=compactText('a','WhatsApp: '+phone),digits=phone.replace(/\D/g,'');
+ a.href='https://wa.me/'+(digits.length<=11?'55':'')+digits;a.target='_blank';a.rel='noopener noreferrer';return a;
+}
 function projectsTable(rows) {
  const section = element('section','');
  section.append(element('h2','Projetos editoriais'),element('p','Ordem de registro: mais recentes primeiro.'));
@@ -293,7 +414,7 @@ function projectsTable(rows) {
   title.append(compactText('span',project.obra));
   row.append(title);
   row.insertCell().append(compactText('span',stages[project.etapa_editorial] || 'A definir'));
-  row.insertCell().textContent = dateLabel(project.finalizacao_prevista_em);
+  row.insertCell().textContent = dateLabel(project.finalizacao_prevista_em||project.cronograma?.publicacao||project.prazo);
   const sent = latestSend(project);
   const last = sent ? dateLabel(project[sent[0]]) + ' · ' + sent[1] : '—';
   row.insertCell().append(compactText('span',last));
@@ -306,7 +427,7 @@ function projectsTable(rows) {
    link.href = 'mailto:' + encodeURIComponent(email);
    contacts.append(link);
   }
-  if (phone) contacts.append(compactText('span','WhatsApp: ' + phone));
+  if (phone) contacts.append(whatsapp(phone));
   if (!email && !phone) contacts.textContent = '—';
   row.insertCell().textContent = projectType(project);
   row.insertCell().append(compactText('span',project.pacote));
@@ -410,18 +531,25 @@ function financialReport(rows) {
  section.append(scroll);
  return section;
 }
-const isPublished = p => /^(publicad[oa]|obra publicada|livro publicado|capítulo publicado)$/i.test(p.andamento.trim());
+const isPublished = p => p.etapa_editorial==='publicada'||(!p.etapa_editorial && /^(publicad[oa]|obra publicada|livro publicado|capítulo publicado)$/i.test((p.andamento||"").trim()));
 
 function render(){
  const list=$('list');list.replaceChildren();
  if(!admin){
-  const view=['livros','certificados','pacotes','cronograma'].includes(location.hash.slice(1))?location.hash.slice(1):'pacotes';
+  const view=['livros','certificados','pacotes','cronograma','notas'].includes(location.hash.slice(1))?location.hash.slice(1):'livros';
+  dashboard(list,view);
   const style=document.createElement('style');style.textContent='.portal-nav,.portal-ofertas{display:flex;gap:12px;flex-wrap:wrap;margin:22px 0}.portal-nav a,.portal-ofertas a{padding:14px 18px;border-radius:12px;text-decoration:none;font-weight:700}.portal-nav a{background:white;color:#4a205c;border:1px solid #d5bddb}.portal-nav a[aria-current=page]{background:#52245e;color:white}.portal-ofertas a{flex:1 1 150px;display:grid;gap:10px;color:white!important;background:linear-gradient(125deg,#80432a,#64324d);box-shadow:0 9px 22px #36133420}.portal-ofertas a:nth-child(2){background:linear-gradient(125deg,#374a74,#21637b)}.portal-ofertas a:nth-child(3){background:linear-gradient(125deg,#75450a,#805325)}.portal-ofertas strong{font:600 26px Georgia}.portal-ofertas span{font-size:14px}';list.append(style);
   const nav=document.createElement('nav');nav.className='portal-nav';nav.setAttribute('aria-label','Área do autor');
-  for(const [key,label] of [['pacotes','Meus pacotes'],['livros','Meus livros e projetos'],['certificados','Meus certificados'],['cronograma','Meu cronograma']]){
+  for(const [key,label] of [['livros','Minhas obras'],['pacotes','Meus pacotes'],['notas','Notas fiscais'],['certificados','Meus certificados'],['cronograma','Meu cronograma']]){
    const a=element('a',label);a.href='#'+key;if(key===view)a.setAttribute('aria-current','page');nav.append(a);
   }
   list.append(nav);$('search').parentElement.hidden=view!=='livros'||!projects.length;
+  if(view==='notas'){
+   list.append(element('h2','Minhas notas fiscais'));
+   if(!projects.length)list.append(element('p','As notas ficarão disponíveis quando a equipe anexar os documentos.'));
+   for(const p of projects){const section=element('section','');section.append(element('strong',p.obra),documents(p,'nota'));list.append(section)}
+   return;
+  }
   if(view==='cronograma'){list.append(calendario(projects));return}
   if(view==='pacotes'){
    const section=element('section','');section.append(element('h2','Meus pacotes'));
@@ -434,18 +562,21 @@ function render(){
    }
    section.append(offers);
    const coletaneas=element('section','');
-   coletaneas.append(element('h2','Coletâneas'),element('h3','Publicar um capítulo de livro'),element('p','Nesta modalidade, seu capítulo integra um livro com trabalhos de outros autores. As condições para envio dos capítulos serão divulgadas aqui.'));
-   const acervo=element('a','Conhecer as coletâneas publicadas →');acervo.href='/capitulos.html';coletaneas.append(acervo);
+   coletaneas.append(element('h2','Coletâneas'),element('h3','Publicar um capítulo de livro'),element('p','Nesta modalidade, seu capítulo integra um livro com trabalhos de outros autores. Envie seu capítulo em Word ou PDF.'));
+   const acervo=element('a','Publicar um capítulo →');acervo.href='/checkout-capitulo.html';coletaneas.append(acervo);
    list.append(section,coletaneas);if(purchases.length)list.append(calendario(purchases));return;
   }
   if(view==='certificados'){
-   const section=element('section','');section.append(element('h2','Certificados de publicação'),element('p','Primeira emissão gratuita por obra. Reemissão: R$ 29,90.'));
-   const obras=projects.filter(p=>/^(publicad[oa]|obra publicada|livro publicado)$/i.test(p.andamento.trim()));
+   const section=element('section','');section.append(element('h2','Certificados de publicação'),element('p','Primeira emissão gratuita por obra. Reemissão: R$ 39,90.'));
+   const obras=projects.filter(isPublished);
    if(!obras.length)section.append(element('p','Quando sua obra estiver publicada e vinculada ao catálogo, você poderá gerar o PDF aqui.'));
    for(const p of obras){section.append(element('h3',p.obra),botaoCertificado(p))}
    list.append(section);return;
   }
-  list.append(element('h2','Meus livros e projetos'));
+  const tools=element('div','');tools.className='work-tabs';
+  tools.append(element('h2',active==='todos'?'Minhas obras':labels[active]));
+  for(const [label,mode] of [['Lista',false],['Grade',true]]){const b=element('button',label);b.setAttribute('aria-pressed',String(grid===mode));b.onclick=()=>{grid=mode;render()};tools.append(b)}
+  list.append(tools);
  }
  const term = $('search').value.trim().toLocaleLowerCase();
  const month = admin ? $('filter-month').value : 'todos';
@@ -453,6 +584,7 @@ function render(){
  const status = admin ? $('filter-status').value : 'todos';
  const stage = admin ? $('filter-stage').value : 'todos';
  const rows = projects.filter(p =>
+  (admin || active==='todos'||group(p)===active) &&
   (month === 'todos' || p.data_projeto.startsWith(month)) &&
   (kind === 'todos' || (p.tipo_projeto || 'livro') === kind) &&
   (status === 'todos' || p.situacao_comercial === status) &&
@@ -461,21 +593,19 @@ function render(){
  );
  if (admin) renderMetrics(rows);
  if (!rows.length) {
-  list.append(element('p',projects.length ? 'Nenhum projeto corresponde aos filtros.' : 'Nenhum projeto cadastrado.'));
+  const empty=element('section','');empty.className='empty';
+  empty.append(element('h3',projects.length?'Nenhuma obra corresponde aos filtros.':'Você ainda não tem obras cadastradas.'));
+  if(!admin){const a=element('a','Escolher pacote de publicação →');a.href='#pacotes';empty.append(a)}
+  list.append(empty);
   return;
  }
  if (admin && adminView === 'cronograma') { list.append(calendario(rows)); return; }
  if (admin && adminView === 'financeiro') { list.append(financialReport(rows)); return; }
  if (admin && adminView === 'graficos') { list.append(projectCharts(rows)); return; }
  if (admin) { list.append(projectsTable(rows)); return; }
- for(const p of rows){
-  const card=document.createElement('article');card.id='obra-'+p.id;
-  const badge = element('p',projectType(p)+' · '+(situacaoLabel[p.situacao_comercial]||'Situação a conferir'));
-  badge.className = 'project-status';
-  badge.dataset.status = p.situacao_comercial || 'a_conferir';
-  card.append(badge,element('h2',p.obra),element('p',p.autor+' · '+p.pacote+' · '+p.andamento),element('p','Registro '+p.data_projeto.split('-').reverse().join('/')+(p.prazo?' · Prazo '+p.prazo.split('-').reverse().join('/'):'')+(p.situacao_comercial==='pago'?(p.pago_centavos>0?' · Valor recebido identificado '+money(p.pago_centavos):' · Valor pago não informado'):p.valor_orcado_centavos!=null?' · Proposta '+money(p.valor_orcado_centavos):' · Valor não confirmado')),element('p',[p.email,p.whatsapp].filter(Boolean).join(' · ')));
-  const box=document.createElement('details');box.append(element('summary','Etapas, arquivos e orientações da obra'));const content=document.createElement('div');box.append(content);box.ontoggle=()=>{if(box.open)details(p,content).catch(onError)};card.append(box);list.append(card);
- }
+ const works=element('div','');works.className=grid?'work-grid':'works';
+ for(const p of rows)works.append(workPanel(p));
+ list.append(works);
 }
 $('search').oninput=render;
 if (admin) {
@@ -566,6 +696,17 @@ async function openDesk(){
   return;
  }
  if (admin) $('logout').hidden = false;
+ if(!admin){
+  document.body.classList.add('signed');
+  $('heading').textContent='Painel do autor';
+  $('account').textContent=user.user_metadata?.full_name||user.email;
+  const params=new URLSearchParams(location.search);
+  if(params.has('reemissao')){
+   history.replaceState(null,'','/gestao.html#certificados');
+   try{await certificateAPI({...Object.fromEntries(params),acao:'verificar'})}
+   catch{alert('Pagamento em conferência. Aguarde a confirmação antes de tentar novamente.')}
+  }
+ }
  $('manager').hidden=!admin;if(admin)reset();tell('');await loadProjects();
  if(!admin && new URLSearchParams(location.search).has('orcamento')){
   const pending=JSON.parse(sessionStorage.getItem('worges-orcamento')||'null');
@@ -592,34 +733,9 @@ async function googleLogin(){
 function offerRecovery(){
  const button=element('button','Esqueci minha senha');button.type='button';
  $('login').append(button);
- button.onclick=async()=>{
-  const email=$('login').elements.email;
-  if(!email.reportValidity())return;
-  button.disabled=true;
-  try{
-   await request('/auth/v1/recover?redirect_to='+encodeURIComponent(location.origin+'/gestao.html'),'POST',{email:email.value.trim()});
-   tell('Se esse e-mail estiver cadastrado, você receberá um link para escolher outra senha. Confira também o spam.');
-  }catch(err){onError(err)}finally{button.disabled=false}
- };
-}
-async function recoveryForm(token){
- $('login').hidden=true;
- const form=document.createElement('form');
- form.innerHTML='<h2>Escolha uma nova senha</h2><label>Nova senha<input name="nova" type="password" minlength="8" required autocomplete="new-password"></label><label>Confirme a nova senha<input name="confirmar" type="password" minlength="8" required autocomplete="new-password"></label><button>Salvar nova senha</button>';
- $('auth').append(form);
- form.onsubmit=async e=>{
-  e.preventDefault();
-  if(form.elements.nova.value!==form.elements.confirmar.value){tell('As senhas precisam ser iguais.');return}
-  const button=form.querySelector('button');button.disabled=true;
-  try{
-   const response = await request('/auth/v1/user','PUT',{password:form.elements.nova.value},false,{Authorization:'Bearer '+token});
-   const user = await response.json();
-   if (user.app_metadata?.worges_role === 'admin' && !admin) {
-    location.replace('/administracao.html?senha=atualizada');
-    return;
-   }
-   form.remove();$('login').hidden=false;tell('Senha atualizada. Entre com o e-mail e a nova senha.');
-  }catch{tell('Não foi possível atualizar a senha. Solicite outro link de recuperação.');form.remove();$('login').hidden=false}
+ button.onclick=()=>{
+  sessionStorage.setItem('worges-recovery-email',$('login').elements.email.value.trim());
+  location.assign('/recuperar-senha.html'+(admin?'?area=admin':''));
  };
 }
 async function startDesk(){
@@ -638,10 +754,8 @@ async function startDesk(){
  const fragment=new URLSearchParams(location.hash.slice(1));
  if(fragment.get('type')==='signup'&&!fragment.has('error')){history.replaceState(null,'',location.pathname+location.search);tell('E-mail confirmado. Entre com seu e-mail e senha.');}
  if(fragment.has('error')||fragment.get('type')==='recovery'){
-  history.replaceState(null,'',location.pathname+location.search);
-  session=null;sessionStorage.removeItem(sessionKey);
-  if(fragment.get('type')==='recovery'&&fragment.has('access_token'))await recoveryForm(fragment.get('access_token'));
-  else tell('Este link expirou ou é inválido. Use Esqueci minha senha para solicitar outro.');
+  sessionStorage.removeItem(sessionKey);
+  location.replace('/recuperar-senha.html'+(admin?'?area=admin':'')+location.hash);
   return;
  }
  const code=new URLSearchParams(location.search).get('code');

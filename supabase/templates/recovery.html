@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="pt-BR"><body style="margin:0;background:#f5f4fa;font:16px/1.6 Arial,sans-serif;color:#29263e">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border-radius:18px">
+<tr><td align="center" bgcolor="#432e62" style="background-image:linear-gradient(110deg,#88235a,#423970,#146284);color:#fff;padding:28px 12px;border-radius:18px 18px 0 0">
+<strong style="font-size:24px">Worges Editoração</strong><br>Plataforma de publicação editorial</td></tr>
+<tr><td style="padding:28px 24px">
+<h1 style="font-size:22px;margin:0">Redefinir sua senha</h1>
+<p>Recebemos um pedido para redefinir a senha da conta <strong style="word-break:break-all">{{ .Email }}</strong>. Para escolher uma nova senha, clique abaixo.</p>
+<p style="text-align:center;margin:26px 0"><a href="{{ .ConfirmationURL }}" style="display:inline-block;background:#852056;border-radius:10px;padding:14px 24px;color:#fff;text-decoration:none;font-weight:bold">Redefinir minha senha</a></p>
+<p style="font-size:14px;color:#58546b">Este link é de uso único. Se você fez mais de um pedido, use o e-mail mais recente. Se não pediu a troca, ignore esta mensagem. Sua senha continuará a mesma.</p>
+<p style="font-size:13px;border-top:1px solid #e8e4ef;padding-top:16px">Se o botão não funcionar, copie o endereço abaixo e cole no navegador. Não compartilhe este link.</p>
+<div style="word-break:break-all;font-size:13px"><a style="color:#135780" href="{{ .ConfirmationURL }}">{{ .ConfirmationURL }}</a></div>
+</td></tr></table></td></tr></table></body></html>

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Recuperar senha · Worges Editoração</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:24px 14px;background:radial-gradient(at top left,#faeaf3,transparent 55%),radial-gradient(at bottom right,#deeffa,transparent 60%),#f9f9fc;font:16px/1.5 system-ui,sans-serif;color:#231e39}
+main{background:white;width:min(100%,510px);padding:clamp(22px,5vw,42px);border:1px solid #e3dfea;border-radius:24px;box-shadow:0 18px 65px #3221530e;text-align:center}
+svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#key,.primary{background:linear-gradient(115deg,#92205c,#493a82 55%,#106582);color:white}
+#key{padding:15px;width:64px;height:64px;border-radius:19px;display:block;margin:auto}
+small{display:block;font-size:11px;letter-spacing:.17em;color:#755076;font-weight:750;margin:18px 0 6px}
+h1{font-size:clamp(26px,5vw,32px);line-height:1.2;letter-spacing:-.035em;margin:0}
+p,a{color:#58566d}p{margin:9px auto 24px;text-wrap:pretty}
+form{text-align:left}label{font-weight:650;display:block;margin:18px 0 7px}
+.field{position:relative}
+input,button,.primary,.secondary{font:inherit;border-radius:13px;border:1px solid #d9d7e4;color:inherit;background:white;min-height:50px}
+input{width:100%;padding:10px 48px 10px 14px}
+:focus-visible{outline:3px solid #876aac;outline-offset:2px}
+button,a{cursor:pointer}button:disabled{opacity:.65;cursor:wait}
+.eye{position:absolute;right:3px;top:3px;width:44px;min-height:44px;display:grid;place-items:center;border:0;color:#686782}
+.eye[aria-pressed=false] path:last-child{display:none}
+.actions{display:grid;grid-template-columns:2fr 3fr;gap:12px;margin-top:24px}
+a{text-decoration:none;display:inline-block}a:hover{text-decoration:underline}
+.primary,.secondary{display:grid;place-items:center;padding:10px;font-weight:650}
+.primary{color:white;border:0;background:linear-gradient(110deg,#92205c,#493a82,#106582)}
+.primary:hover{filter:brightness(1.12)}
+#loginLink{margin-top:25px;font-size:15px}
+#message:not(:empty){margin-top:16px;color:#9a2043;font-size:15px}
+[hidden]{display:none!important}
+@media(max-width:420px){.actions{grid-template-columns:1fr}.primary{grid-row:1}}
+</style>
+<script defer src="/recuperar-senha.js"></script>
+</head>
+<body><main>
+<svg id="key" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="17" r="5"/><path d="M10.5 13.5 21 3m-1 1 2 2-3 3-2-2"/></svg>
+<small>WORGES EDITORAÇÃO</small>
+<h1 tabindex="-1">Recuperar senha</h1>
+<p id="description">Informe o e-mail da sua conta para receber o link de redefinição de senha.</p>
+<form id="request" hidden>
+<label for="email">E-mail *</label><input id="email" type="email" autocomplete="email" required placeholder="seu@email.com">
+<div class="actions"><a class="secondary" href="/gestao.html">Voltar</a><button class="primary">Enviar link</button></div>
+</form>
+<form id="change" hidden>
+<label for="password">Nova senha *</label>
+<div class="field"><input id="password" type="password" required minlength="8" autocomplete="new-password"></div>
+<label for="confirm">Confirmar nova senha *</label>
+<div class="field"><input id="confirm" type="password" required minlength="8" autocomplete="new-password"></div>
+<div class="actions"><a class="secondary" href="/recuperar-senha.html">Voltar</a><button class="primary">Atualizar senha</button></div>
+</form>
+<div id="message" role="alert"></div>
+<a id="again" class="primary" href="/recuperar-senha.html" hidden>Solicitar outro link</a>
+<a id="loginLink" href="/gestao.html">← &nbsp; Voltar ao login</a>
+<noscript>Ative o JavaScript para continuar.</noscript>
+</main></body></html>
