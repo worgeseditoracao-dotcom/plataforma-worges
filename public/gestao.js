@@ -329,7 +329,7 @@ function showProjectDetails(project) {
  const root = $('project-details-content');
  $('project-details-title').textContent = project.obra;
  $('project-details-status').textContent = '';
- const contact = [project.email,project.whatsapp].filter(Boolean).join(' · ');
+
  const content = element('div','Carregando arquivos e etapas…');
  const dates = element('dl','');
  dates.className = 'project-dates';
@@ -344,12 +344,7 @@ function showProjectDetails(project) {
   dates.append(item);
  }
  root.replaceChildren(dates,element('p',project.andamento));
- if (contact) {
-  const links=element('p','');
-  if(project.email){const a=element('a',project.email);a.href='mailto:'+project.email;links.append(a)}
-  if(project.whatsapp)links.append(' · ',whatsapp(project.whatsapp));
-  root.append(links);
- }
+ root.prepend(element('h3',project.autor),contactInfo(project));
  root.append(commercial(project),calendario([project]));
  if (project.referencia_origem) root.append(element('p','Origem: ' + project.referencia_origem));
  if (isPublished(project)) root.append(botaoCertificado(project));
@@ -361,9 +356,128 @@ function showProjectDetails(project) {
 }
 
 function whatsapp(phone){
- const a=compactText('a','WhatsApp: '+phone),digits=phone.replace(/\D/g,'');
+ const digits=phone.replace(/\D/g,'');
+ const a=compactText('a','WhatsApp: '+phone);
  a.href='https://wa.me/'+(digits.length<=11?'55':'')+digits;a.target='_blank';a.rel='noopener noreferrer';return a;
 }
+function editPhone(p){
+ const dialog=$('phone-dialog'), form=$('phone-form'), input=form.elements.phone;
+ $('phone-context').textContent=p.autor+' · '+p.obra;
+ input.value=p.whatsapp||'';
+ $('phone-status').textContent='';
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  const digits=input.value.replace(/\D/g,'');
+  if(/[^+0-9 ().-]/.test(input.value)||!/^(55)?[1-9]\d{9,10}$/.test(digits)){
+   $('phone-status').textContent='Informe o DDD e o número, com 10 ou 11 dígitos no total.';
+   input.focus();return;
+  }
+  const button=form.querySelector('[type=submit]');
+  button.disabled=true;
+  try{
+   const resp=await request('/rest/v1/projetos_painel?id=eq.'+p.id+'&select=id,whatsapp','PATCH',{whatsapp:input.value.trim()},false,{Prefer:'return=representation'});
+   const [saved]=await resp.json();
+   if(!saved)throw Error('Não foi possível salvar o WhatsApp.');
+   p.whatsapp=saved.whatsapp;
+   if(editing===p.id)$('project').elements.whatsapp.value=saved.whatsapp;
+   if($('project-details').open)$('project-details-content').querySelector('.contact-info').replaceWith(contactInfo(p));
+   dialog.close();render();tell('WhatsApp atualizado para '+p.obra+'.');
+  }catch(error){$('phone-status').textContent=error.message}
+  finally{button.disabled=false}
+ };
+ dialog.showModal();input.focus();
+}
+function contactInfo(p){
+ const box=element('div','');box.className='contact-info';
+ const email=p.email?.trim(), phone=p.whatsapp?.trim();
+ const mail=compactText(email?'a':'span',email||'E-mail não informado');
+ if(email)mail.href='mailto:'+encodeURIComponent(email).replace('%40','@');
+ mail.classList.add('mail');
+ const add=element('button',phone?'Editar WhatsApp':'+ Adicionar WhatsApp');
+ add.type='button';add.className='phone-edit';
+ add.onclick=()=>editPhone(p);
+ if(phone)box.append(whatsapp(phone));
+ box.append(add,mail);
+ return box;
+}
+function teamRow(p,title,state,tone){
+ const line=element('div','');line.className='agenda-row';
+ const phase=element('div',''),work=element('div',''),actions=element('div','');
+ phase.append(element('strong',title));
+ const badge=element('span',state);badge.className='agenda-tag '+tone;phase.append(badge);
+ const name=compactText('button',p.obra);name.classList.add('work-link');name.onclick=()=>showProjectDetails(p);
+ work.append(name,compactText('span',p.autor));
+ const open=element('button','Arquivos'),edit=element('button','Editar');
+ open.onclick=()=>showProjectDetails(p);edit.onclick=()=>editProject(p);
+ edit.className='secondary';actions.className='agenda-actions';actions.append(open,edit);
+ line.append(phase,work,contactInfo(p),actions);return line;
+}
+let missingOnly=false;
+function teamSchedule(rows,directory=false){
+ const root=element('section','');root.className='agenda';
+ const title=element('div','');title.className='agenda-head';
+ title.append(element('h2',directory?'Contatos dos autores':'Cronograma editorial'));
+ const count=rows.filter(p=>!p.whatsapp?.trim()).length;
+ const missing=element('button','Sem WhatsApp · '+count);
+ missing.setAttribute('aria-pressed',String(missingOnly));
+ title.append(missing);root.append(title);
+ const body=element('div','');root.append(body);
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
+ function draw(){
+  body.replaceChildren();
+  const selected=rows.filter(p=>missing.getAttribute('aria-pressed')==='false'||!p.whatsapp?.trim());
+  const dates=new Map(),pending=[];
+  for(const p of selected){
+   if(directory){
+    pending.push([p,projectType(p),dateLabel(p.data_projeto),'neutral']);continue;
+   }
+   const c=p.cronograma||{};
+   const milestones=[
+    [c.capa,'Propostas de capa',p.capa_enviada_em],
+    [c.revisao,'Revisão do texto',p.revisao_enviada_em],
+    [c.diagramacao,'Diagramação',p.prova_enviada_em],
+    [p.finalizacao_prevista_em,'Finalização',p.arquivos_finais_enviados_em],
+    [c.publicacao||(!c.pausado&&p.prazo),'Publicação',null]
+   ];
+   if(c.pausado)pending.push([p,'Análise do autor','Pausado · '+(c.saldo_diagramacao??0)+' dias úteis restantes para diagramar','wait']);
+   else if(!milestones.some(([date])=>date))pending.push([p,p.tipo_projeto==='capitulo'?'Data da coletânea a definir':'Sem previsão',situacaoLabel[p.situacao_comercial]||'A conferir','neutral']);
+   for(const [date,label,sent] of milestones){
+    if(!date)continue;
+    const [state,tone]=sent?['Enviado em '+dateLabel(sent),'done']:isPublished(p)?['Obra publicada','done']:c.pausado?['Pausado','wait']:c.provisorio?['Aguardando original','wait']:date<today?['Conferir entrega','late']:date===today?['Hoje','today']:['Previsto','neutral'];
+    if(!dates.has(date))dates.set(date,[]);
+    dates.get(date).push([p,label,state,tone]);
+   }
+  }
+  function groupRows(label,items,dated){
+   const group=element('div','');group.className='agenda-group';
+   const head=element('h3',label);
+   const total=element('span',items.length+(dated?(items.length===1?' entrega':' entregas'):(items.length===1?' projeto':' projetos')));
+   if(dated&&items.length>1)total.className='busy';
+   head.append(total);group.append(head);
+   const columns=element('div','');columns.className='agenda-row agenda-columns';
+   for(const name of [directory?'Tipo e registro':'Entrega e situação','Obra e autor','WhatsApp e e-mail','Ações'])columns.append(element('span',name));
+   group.append(columns);
+   for(const args of items)group.append(teamRow(...args));
+   return group;
+  }
+  if(!selected.length){body.append(element('p','Nenhum projeto corresponde ao filtro.'));return}
+  if(directory){body.append(groupRows('Por autor',pending.sort((a,b)=>a[0].autor.localeCompare(b[0].autor,'pt-BR')),false));return}
+  const sorted=[...dates.keys()].sort();
+  const past=sorted.filter(d=>d<today).reverse(),future=sorted.filter(d=>d>=today);
+  for(const d of [...future,...past]){
+   const weekday=new Date(d+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long'});
+   const day=weekday[0].toUpperCase()+weekday.slice(1);
+   body.append(groupRows((d===today?'Hoje':day)+' · '+dateLabel(d),dates.get(d),true));
+  }
+  if(pending.length){
+   const rest=element('details','');rest.open=!dates.size;
+   rest.append(element('summary','Sem data ou em pausa ('+pending.length+')'),groupRows('Pendências de calendário',pending,false));body.append(rest);
+  }
+ }
+ missing.onclick=()=>{missingOnly=!missingOnly;missing.setAttribute('aria-pressed',String(missingOnly));draw()};
+ draw();return root;
+}
+
 function projectsTable(rows) {
  const section = element('section','');
  section.append(element('h2','Projetos editoriais'),element('p','Ordem de registro: mais recentes primeiro.'));
@@ -376,8 +490,8 @@ function projectsTable(rows) {
  table.className = 'projects-table';
  table.setAttribute('aria-label','Projetos editoriais');
  const columns = [
-  ['Ações',10],['Registro',7],['Obra',19],['Etapa editorial',12],['Finalização prevista',10],
-  ['Último envio ao autor',12],['Autor',12],['Contato',16],['Tipo',9],['Pacote',13],
+  ['Ações',10],['Registro',7],['Obra',16],['Autor',11],['WhatsApp e e-mail',19],['Etapa editorial',12],['Finalização prevista',10],
+  ['Último envio ao autor',12],['Tipo',9],['Pacote',13],
   ['Situação comercial',13],['Publicação prevista',11],['Proposta',7],['Recebido',7]
  ];
  table.style.width = columns.reduce((total,[,width])=>total+width,0) + 'rem';
@@ -413,22 +527,13 @@ function projectsTable(rows) {
   title.scope = 'row';
   title.append(compactText('span',project.obra));
   row.append(title);
+  row.insertCell().append(compactText('span',project.autor));
+  row.insertCell().append(contactInfo(project));
   row.insertCell().append(compactText('span',stages[project.etapa_editorial] || 'A definir'));
   row.insertCell().textContent = dateLabel(project.finalizacao_prevista_em||project.cronograma?.publicacao||project.prazo);
   const sent = latestSend(project);
   const last = sent ? dateLabel(project[sent[0]]) + ' · ' + sent[1] : '—';
   row.insertCell().append(compactText('span',last));
-  row.insertCell().append(compactText('span',project.autor));
-  const contacts = row.insertCell();
-  const email = project.email?.trim();
-  const phone = project.whatsapp?.trim();
-  if (email) {
-   const link = compactText('a',email);
-   link.href = 'mailto:' + encodeURIComponent(email);
-   contacts.append(link);
-  }
-  if (phone) contacts.append(whatsapp(phone));
-  if (!email && !phone) contacts.textContent = '—';
   row.insertCell().textContent = projectType(project);
   row.insertCell().append(compactText('span',project.pacote));
   const status = compactText('span',situacaoLabel[project.situacao_comercial] || 'Dados a conferir');
@@ -579,6 +684,7 @@ function render(){
   list.append(tools);
  }
  const term = $('search').value.trim().toLocaleLowerCase();
+ const phoneTerm = /^[+0-9 ().-]+$/.test(term)?term.replace(/\D/g,''):'';
  const month = admin ? $('filter-month').value : 'todos';
  const kind = admin ? $('filter-kind').value : 'todos';
  const status = admin ? $('filter-status').value : 'todos';
@@ -589,7 +695,7 @@ function render(){
   (kind === 'todos' || (p.tipo_projeto || 'livro') === kind) &&
   (status === 'todos' || p.situacao_comercial === status) &&
   (stage === 'todos' || (p.etapa_editorial || 'a_definir') === stage) &&
-  [p.obra,p.autor,p.email,p.whatsapp,p.pacote,p.andamento,p.referencia_origem].join(' ').toLocaleLowerCase().includes(term)
+  ([p.obra,p.autor,p.email,p.whatsapp,p.pacote,p.andamento,p.referencia_origem].join(' ').toLocaleLowerCase().includes(term) || (phoneTerm && (p.whatsapp||'').replace(/\D/g,'').includes(phoneTerm)))
  );
  if (admin) renderMetrics(rows);
  if (!rows.length) {
@@ -599,7 +705,7 @@ function render(){
   list.append(empty);
   return;
  }
- if (admin && adminView === 'cronograma') { list.append(calendario(rows)); return; }
+ if (admin && ['cronograma','contatos'].includes(adminView)) { list.append(teamSchedule(rows,adminView==='contatos')); return; }
  if (admin && adminView === 'financeiro') { list.append(financialReport(rows)); return; }
  if (admin && adminView === 'graficos') { list.append(projectCharts(rows)); return; }
  if (admin) { list.append(projectsTable(rows)); return; }
@@ -610,8 +716,15 @@ function render(){
 $('search').oninput=render;
 if (admin) {
  const views = [...$('admin-nav').querySelectorAll('[data-view]')];
+ $('cancel-phone').onclick=()=>$('phone-dialog').close();
+ const selected=views.find(button=>button.dataset.view===location.hash.slice(1));
+ if(selected){
+  adminView=selected.dataset.view;
+  for(const button of views)button.setAttribute('aria-pressed',String(button===selected));
+ }
  for (const button of views) button.onclick = () => {
   adminView = button.dataset.view;
+  history.replaceState(null,'','#'+adminView);
   for (const item of views) item.setAttribute('aria-pressed', String(item === button));
   render();
  };

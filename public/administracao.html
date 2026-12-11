@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Painel administrativo · Worges Editoração</title>
-  <link rel="stylesheet" href="/administracao.css?v=editorial-20261120">
-  <script defer src="/gestao.js?v=senha-20261211"></script>
+  <link rel="stylesheet" href="/administracao.css?v=agenda-1211">
+  <script defer src="/gestao.js?v=agenda-1211"></script>
 </head>
 <body data-area="admin">
   <header class="top">
@@ -35,6 +35,7 @@
           <a href="/meus-eventos.html?equipe=1">Congressos e simpósios</a>
           <button type="button" data-view="projetos" aria-pressed="true">Projetos</button>
           <button type="button" data-view="cronograma" aria-pressed="false">Cronograma</button>
+          <button type="button" data-view="contatos" aria-pressed="false">Contatos</button>
           <button type="button" data-view="financeiro" aria-pressed="false">Financeiro</button>
           <button type="button" data-view="graficos" aria-pressed="false">Gráficos</button>
           <button type="button" id="new-project" class="new-project">Cadastrar projeto</button>
@@ -49,7 +50,7 @@
         </details>
       </div>
       <div class="panel grid filters" id="filters">
-        <label>Buscar por obra, autor, contato ou pacote<input id="search" type="search"></label>
+        <label>Buscar projetos<input placeholder="Obra, autor ou contato" id="search" type="search"></label>
         <label>Mês do registro<select id="filter-month"><option value="todos">Todos os meses</option></select></label>
         <label>Tipo de publicação<select id="filter-kind">
           <option value="todos">Livros e capítulos</option><option value="livro">Livros</option><option value="capitulo">Capítulos</option>
@@ -61,6 +62,16 @@
         </select></label>
       </div>
       <div id="list"></div>
+      <dialog id="phone-dialog" aria-labelledby="phone-title">
+        <h2 id="phone-title">WhatsApp do autor</h2>
+        <p id="phone-context"></p>
+        <form id="phone-form">
+          <label>WhatsApp com DDD<input name="phone" type="tel" required maxlength="22" placeholder="(00) 00000-0000"></label>
+          <small>O número será salvo apenas nesta obra.</small>
+          <span role="alert" id="phone-status"></span>
+          <div class="actions"><button type="button" class="secondary" id="cancel-phone">Cancelar</button><button type="submit">Salvar WhatsApp</button></div>
+        </form>
+      </dialog>
       <dialog id="project-details" aria-labelledby="project-details-title">
         <div class="dialog-heading">
           <h2 id="project-details-title">Arquivos do projeto</h2>
